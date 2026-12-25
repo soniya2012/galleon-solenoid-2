@@ -3,10 +3,8 @@ import { LEVELS, PROGRESS_STORAGE_KEY } from "./levels.js";
 const WORLD_WIDTH = 960;
 const WORLD_HEIGHT = 540;
 const MAX_DELTA = 1 / 30;
-const FLOOD_INTERVAL = 10;
 const TUTORIAL_STEP_COUNT = 3;
 const CONTROLS = new Set(["power", "polarity", "containment"]);
-const WATER_RISE_DURATION = FLOOD_INTERVAL * CONTROLS.size;
 const CONTROL_KEYS = new Map([
   ["q", "power"],
   ["e", "polarity"],
@@ -510,10 +508,21 @@ export class Game {
       this.#levelUI.selectStatus.textContent = `Complete Level ${level.id - 1} to unlock ${level.title}.`;
       return;
     }
+    if (!Number.isFinite(level.pulseInterval)) {
+      throw new Error(`Level ${level.id} requires a valid pulse interval.`);
+    }
+    if (!Number.isFinite(level.floodInterval) || level.floodInterval <= 0) {
+      throw new Error(`Level ${level.id} requires a valid flood interval.`);
+    }
+    this.#pulseIntervalInput.value = String(level.pulseInterval);
+    if (!this.#pulseIntervalInput.checkValidity()) {
+      throw new Error(`Level ${level.id} pulse interval is outside the supported range.`);
+    }
 
     this.#level = level;
     this.#playing = true;
     this.#resumeAvailable = false;
+    this.#pulseInterval = Number(this.#pulseIntervalInput.value);
     this.#coilPowered = false;
     this.#positivePolarity = true;
     this.#containmentEnabled = true;
@@ -616,7 +625,7 @@ export class Game {
       this.#runTime += delta;
       const floodedControlCount = Math.min(
         this.#floodOrder.length,
-        Math.floor(this.#runTime / FLOOD_INTERVAL),
+        Math.floor(this.#runTime / this.#level.floodInterval),
       );
       if (floodedControlCount > this.#floodedControlCount) {
         const newlySubmergedControl = this.#floodOrder[this.#floodedControlCount];
@@ -900,9 +909,12 @@ export class Game {
 
     this.#tutorial.panel.dataset.step = ["systems", "alignment", "sequence", "complete"][currentStep];
     this.#tutorial.badge.textContent = complete ? "LEVEL COMPLETE" : `Step ${currentStep + 1} / 3`;
+    const rapidPulseNote = this.#level.pulseInterval <= 0.5
+      ? ` Rapid challenge: ${this.#level.pulseInterval.toFixed(2)} s pulses, water submerges a control every ${this.#level.floodInterval} s, and cannon ballast shifts faster.`
+      : "";
     const instruction = this.#level.splitSequences
       ? `Clear LEFT (${this.#laneProgress.left}/${this.#level.splitSequences.left.length}) and RIGHT (${this.#laneProgress.right}/${this.#level.splitSequences.right.length}) codes in either order. A wrong pulse resets only its own lane.`
-      : `Enter the ${this.#sequenceLength()}-pulse code shown below. Next: ${this.#level.sequence[this.#sequenceProgress]?.side.toUpperCase()} / ${this.#level.sequence[this.#sequenceProgress]?.positivePolarity ? "N → S" : "S → N"}. Press E to reverse polarity when needed.`;
+      : `Enter the ${this.#sequenceLength()}-pulse code shown below. Next: ${this.#level.sequence[this.#sequenceProgress]?.side.toUpperCase()} / ${this.#level.sequence[this.#sequenceProgress]?.positivePolarity ? "N → S" : "S → N"}. Press E to reverse polarity when needed.${rapidPulseNote}`;
     this.#tutorial.instruction.textContent = complete
       ? `${this.#level.title} complete. The pin-locks are released; choose another level or replay this one.`
       : !ready
@@ -1000,13 +1012,16 @@ export class Game {
     hud.score.textContent = String(this.#score).padStart(6, "0");
     hud.timer.textContent = this.#formatRunTime(this.#runTime);
     hud.timerState.textContent = this.#locksUnlocked ? "Stopped · locks released" : "Elapsed attempt time";
-    const waterProgress = Math.min(this.#runTime / WATER_RISE_DURATION, 1);
+    const waterProgress = Math.min(
+      this.#runTime / (this.#level.floodInterval * CONTROLS.size),
+      1,
+    );
     hud.waterLevel.textContent = `${String(Math.round(waterProgress * 100)).padStart(2, "0")}%`;
     hud.waterMeter.style.width = `${waterProgress * 100}%`;
     const nextFloodedControl = this.#floodOrder[this.#floodedControlCount];
     if (nextFloodedControl) {
       const label = `${nextFloodedControl[0].toUpperCase()}${nextFloodedControl.slice(1)}`;
-      const timeToFlood = FLOOD_INTERVAL - (this.#runTime % FLOOD_INTERVAL);
+      const timeToFlood = this.#level.floodInterval - (this.#runTime % this.#level.floodInterval);
       hud.waterMeta.textContent = `${label} in ${timeToFlood.toFixed(1)}s`;
     } else {
       hud.waterMeta.textContent = "All levers submerged";
@@ -1834,7 +1849,10 @@ export class Game {
   }
 
   #drawWater(context) {
-    const riseProgress = Math.min(this.#runTime / WATER_RISE_DURATION, 1);
+    const riseProgress = Math.min(
+      this.#runTime / (this.#level.floodInterval * CONTROLS.size),
+      1,
+    );
     const surfaceY = WORLD_HEIGHT - riseProgress * 360;
     const waveOffset = this.#elapsed * 1.8;
     const surfaceHeight = (x) => surfaceY + Math.sin(x * 0.018 + waveOffset) * 4;

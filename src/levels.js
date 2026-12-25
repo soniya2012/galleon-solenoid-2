@@ -4,6 +4,8 @@ export const LEVELS = [
     title: "Alignment Trial",
     subtitle: "Training deck",
     description: "Calibrate both plungers, then release the three-pin training lock.",
+    pulseInterval: 1,
+    floodInterval: 10,
     sequence: [
       { side: "left", positivePolarity: true },
       { side: "right", positivePolarity: false },
@@ -16,6 +18,8 @@ export const LEVELS = [
     title: "Cross-current",
     subtitle: "Midship foundry",
     description: "Open two independent pin-lock targets by solving a two-pulse code in each shifting lane.",
+    pulseInterval: 1,
+    floodInterval: 10,
     splitSequences: {
       left: [
         { side: "left", positivePolarity: true },
@@ -32,12 +36,14 @@ export const LEVELS = [
     id: 3,
     title: "Deep Core",
     subtitle: "Abyssal vault",
-    description: "Solve the five-pulse master code while the cannon ballast moves at full speed.",
+    description: "Alternate the twin solenoids through five rapid pulses while water submerges a control every eight seconds and cannon ballast shifts at maximum speed.",
+    pulseInterval: 0.5,
+    floodInterval: 8,
     sequence: [
-      { side: "right", positivePolarity: true },
-      { side: "left", positivePolarity: false },
-      { side: "right", positivePolarity: true },
-      { side: "left", positivePolarity: false },
+      { side: "left", positivePolarity: true },
+      { side: "right", positivePolarity: false },
+      { side: "left", positivePolarity: true },
+      { side: "right", positivePolarity: false },
       { side: "left", positivePolarity: true },
     ],
     ballastSpeed: 1.55,
