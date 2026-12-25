@@ -1,11 +1,7 @@
 const WORLD_WIDTH = 960;
 const WORLD_HEIGHT = 540;
 const MAX_DELTA = 1 / 30;
-const CONTROL_STATES = new Map([
-  ["power", { activeLabel: "ENERGIZED", idleLabel: "STANDBY" }],
-  ["polarity", { activeLabel: "NORTH → SOUTH", idleLabel: "SOUTH → NORTH" }],
-  ["containment", { activeLabel: "FIELD STABLE", idleLabel: "FIELD OFF" }],
-]);
+const CONTROLS = new Set(["power", "polarity", "containment"]);
 
 export class Game {
   #canvas;
@@ -31,17 +27,20 @@ export class Game {
 
     for (const button of buttons) {
       const control = button.dataset.control;
-      if (!CONTROL_STATES.has(control)) {
+      if (!CONTROLS.has(control)) {
         throw new Error(`Unknown solenoid control: ${control}`);
       }
       if (!button.querySelector(".station-state")) {
         throw new Error(`The ${control} station requires a state indicator.`);
       }
+      if (!button.dataset.activeLabel || !button.dataset.idleLabel) {
+        throw new Error(`The ${control} station requires active and idle labels.`);
+      }
       this.#buttons.set(control, button);
       button.addEventListener("click", () => this.#activateControl(control));
     }
 
-    for (const control of CONTROL_STATES.keys()) {
+    for (const control of CONTROLS) {
       if (!this.#buttons.has(control)) {
         throw new Error(`The ${control} station button is missing.`);
       }
@@ -95,9 +94,10 @@ export class Game {
         : control === "polarity"
           ? this.#positivePolarity
           : this.#containmentEnabled;
-      const state = CONTROL_STATES.get(control);
       button.setAttribute("aria-pressed", String(active));
-      button.querySelector(".station-state").textContent = active ? state.activeLabel : state.idleLabel;
+      button.querySelector(".station-state").textContent = active
+        ? button.dataset.activeLabel
+        : button.dataset.idleLabel;
     }
   }
 
