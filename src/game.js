@@ -4,9 +4,9 @@ const WORLD_WIDTH = 960;
 const WORLD_HEIGHT = 540;
 const MAX_DELTA = 1 / 30;
 const FLOOD_INTERVAL = 10;
-const WATER_RISE_DURATION = FLOOD_INTERVAL * CONTROLS.size;
 const TUTORIAL_STEP_COUNT = 3;
 const CONTROLS = new Set(["power", "polarity", "containment"]);
+const WATER_RISE_DURATION = FLOOD_INTERVAL * CONTROLS.size;
 const CONTROL_KEYS = new Map([
   ["q", "power"],
   ["e", "polarity"],
@@ -1005,11 +1005,11 @@ export class Game {
     hud.waterMeter.style.width = `${waterProgress * 100}%`;
     const nextFloodedControl = this.#floodOrder[this.#floodedControlCount];
     if (nextFloodedControl) {
-      const label = this.#buttons.get(nextFloodedControl).querySelector(".station-label").textContent;
+      const label = `${nextFloodedControl[0].toUpperCase()}${nextFloodedControl.slice(1)}`;
       const timeToFlood = FLOOD_INTERVAL - (this.#runTime % FLOOD_INTERVAL);
-      hud.waterMeta.textContent = `Next: ${label} · ${timeToFlood.toFixed(1)} s`;
+      hud.waterMeta.textContent = `${label} in ${timeToFlood.toFixed(1)}s`;
     } else {
-      hud.waterMeta.textContent = "All lower levers submerged";
+      hud.waterMeta.textContent = "All levers submerged";
     }
 
     if (this.#locksUnlocked) {
@@ -1831,63 +1831,63 @@ export class Game {
       context.arc(x + Math.sin(this.#elapsed + mote) * 2, y, 1 + (mote % 2) * 0.5, 0, Math.PI * 2);
       context.fill();
     }
+  }
 
-    #drawWater(context) {
-      const riseProgress = Math.min(this.#runTime / WATER_RISE_DURATION, 1);
-      const surfaceY = WORLD_HEIGHT - riseProgress * 360;
-      const waveOffset = this.#elapsed * 1.8;
-      const surfaceHeight = (x) => surfaceY + Math.sin(x * 0.018 + waveOffset) * 4;
+  #drawWater(context) {
+    const riseProgress = Math.min(this.#runTime / WATER_RISE_DURATION, 1);
+    const surfaceY = WORLD_HEIGHT - riseProgress * 360;
+    const waveOffset = this.#elapsed * 1.8;
+    const surfaceHeight = (x) => surfaceY + Math.sin(x * 0.018 + waveOffset) * 4;
 
-      context.save();
-      context.beginPath();
-      for (let x = 0; x <= WORLD_WIDTH; x += 24) {
-        const y = surfaceHeight(x);
-        if (x === 0) {
-          context.moveTo(x, y);
-        } else {
-          context.lineTo(x, y);
-        }
+    context.save();
+    context.beginPath();
+    for (let x = 0; x <= WORLD_WIDTH; x += 24) {
+      const y = surfaceHeight(x);
+      if (x === 0) {
+        context.moveTo(x, y);
+      } else {
+        context.lineTo(x, y);
       }
-      context.lineTo(WORLD_WIDTH, WORLD_HEIGHT);
-      context.lineTo(0, WORLD_HEIGHT);
-      context.closePath();
-      const water = context.createLinearGradient(0, surfaceY, 0, WORLD_HEIGHT);
-      water.addColorStop(0, "rgba(63, 190, 199, 0.38)");
-      water.addColorStop(0.35, "rgba(24, 117, 144, 0.62)");
-      water.addColorStop(1, "rgba(5, 39, 67, 0.84)");
-      context.fillStyle = water;
-      context.fill();
-
-      context.beginPath();
-      for (let x = 0; x <= WORLD_WIDTH; x += 24) {
-        const y = surfaceHeight(x);
-        if (x === 0) {
-          context.moveTo(x, y);
-        } else {
-          context.lineTo(x, y);
-        }
-      }
-      context.strokeStyle = "rgba(157, 245, 239, 0.8)";
-      context.lineWidth = 2;
-      context.shadowColor = "#56d9df";
-      context.shadowBlur = 12;
-      context.stroke();
-      context.shadowBlur = 0;
-
-      const waterDepth = Math.max(1, WORLD_HEIGHT - surfaceY);
-      for (let bubble = 0; bubble < 18; bubble += 1) {
-        const rise = (this.#elapsed * (13 + bubble % 4) + bubble * 37) % waterDepth;
-        const y = WORLD_HEIGHT - rise;
-        if (y < surfaceY) continue;
-        const x = (bubble * 173 + Math.sin(this.#elapsed + bubble) * 8) % WORLD_WIDTH;
-        context.beginPath();
-        context.arc(x, y, 1 + bubble % 3, 0, Math.PI * 2);
-        context.strokeStyle = "rgba(193, 251, 242, 0.52)";
-        context.lineWidth = 1;
-        context.stroke();
-      }
-      context.restore();
     }
+    context.lineTo(WORLD_WIDTH, WORLD_HEIGHT);
+    context.lineTo(0, WORLD_HEIGHT);
+    context.closePath();
+    const water = context.createLinearGradient(0, surfaceY, 0, WORLD_HEIGHT + 1);
+    water.addColorStop(0, "rgba(63, 190, 199, 0.38)");
+    water.addColorStop(0.35, "rgba(24, 117, 144, 0.62)");
+    water.addColorStop(1, "rgba(5, 39, 67, 0.84)");
+    context.fillStyle = water;
+    context.fill();
+
+    context.beginPath();
+    for (let x = 0; x <= WORLD_WIDTH; x += 24) {
+      const y = surfaceHeight(x);
+      if (x === 0) {
+        context.moveTo(x, y);
+      } else {
+        context.lineTo(x, y);
+      }
+    }
+    context.strokeStyle = "rgba(157, 245, 239, 0.8)";
+    context.lineWidth = 2;
+    context.shadowColor = "#56d9df";
+    context.shadowBlur = 12;
+    context.stroke();
+    context.shadowBlur = 0;
+
+    const waterDepth = Math.max(1, WORLD_HEIGHT - surfaceY);
+    for (let bubble = 0; bubble < 18; bubble += 1) {
+      const rise = (this.#elapsed * (13 + bubble % 4) + bubble * 37) % waterDepth;
+      const y = WORLD_HEIGHT - rise;
+      if (y < surfaceY) continue;
+      const x = (bubble * 173 + Math.sin(this.#elapsed + bubble) * 8) % WORLD_WIDTH;
+      context.beginPath();
+      context.arc(x, y, 1 + bubble % 3, 0, Math.PI * 2);
+      context.strokeStyle = "rgba(193, 251, 242, 0.52)";
+      context.lineWidth = 1;
+      context.stroke();
+    }
+    context.restore();
   }
 
   #resize() {
