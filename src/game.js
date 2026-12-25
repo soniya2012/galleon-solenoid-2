@@ -6,6 +6,7 @@ const CONTROL_KEYS = new Map([
   ["q", "power"],
   ["e", "polarity"],
   ["f", "containment"],
+  ["p", "pulse"],
 ]);
 const PLUNGER_KEYS = new Map([
   ["a", "left"],
@@ -26,18 +27,51 @@ export class Game {
   #plungerStroke = { left: 0, right: 0 };
   #pointerPlunger = null;
   #pointerId = null;
+  #pulseEnabled = false;
+  #pulseInterval = 1;
+  #pulseStartedAt = 0;
+  #pulseEnvelope = 0;
+  #pulseButton;
+  #pulseToggleLabel;
+  #pulseIntervalInput;
+  #pulseIntervalOutput;
+  #pulseStatus;
+  #pulsePanel;
   #lastTime = 0;
   #elapsed = 0;
   #frame = 0;
   #resizeObserver;
 
-  constructor(canvas, status, buttons) {
+  constructor(canvas, status, buttons, pulseControls) {
     this.#canvas = canvas;
     this.#context = canvas.getContext("2d");
     this.#status = status;
 
     if (!this.#context) {
       throw new Error("This browser could not create a 2D canvas context.");
+    }
+
+    const { button, label, interval, output, panel, status: pulseStatus } = pulseControls;
+    if (
+      !(button instanceof HTMLButtonElement)
+      || !(label instanceof HTMLElement)
+      || !(interval instanceof HTMLInputElement)
+      || interval.type !== "range"
+      || !(output instanceof HTMLOutputElement)
+      || !(panel instanceof HTMLElement)
+      || !(pulseStatus instanceof HTMLElement)
+    ) {
+      throw new Error("The magnetic pulse sequencer is missing a required control.");
+    }
+    this.#pulseButton = button;
+    this.#pulseToggleLabel = label;
+    this.#pulseIntervalInput = interval;
+    this.#pulseIntervalOutput = output;
+    this.#pulsePanel = panel;
+    this.#pulseStatus = pulseStatus;
+    this.#pulseInterval = Number(interval.value);
+    if (!Number.isFinite(this.#pulseInterval) || this.#pulseInterval <= 0 || !interval.checkValidity()) {
+      throw new Error("The magnetic pulse interval must be a valid positive value.");
     }
 
     for (const button of buttons) {
@@ -62,6 +96,9 @@ export class Game {
     }
 
     this.#syncControls();
+    this.#syncPulseUI();
+    button.addEventListener("click", () => this.#togglePulse());
+    interval.addEventListener("input", this.#onPulseIntervalInput);
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
     this.#resizeObserver.observe(canvas);
     window.addEventListener("keydown", this.#onKeyDown);
@@ -94,9 +131,16 @@ export class Game {
     const canMove = this.#coilPowered && this.#containmentEnabled;
     const leftHeld = this.#keys.has("a") || this.#keys.has("arrowleft") || this.#pointerPlunger === "left";
     const rightHeld = this.#keys.has("d") || this.#keys.has("arrowright") || this.#pointerPlunger === "right";
+    if (this.#pulseEnabled && canMove) {
+      const phase = (this.#elapsed - this.#pulseStartedAt) % this.#pulseInterval;
+      const pulseDuration = Math.min(0.3, this.#pulseInterval * 0.48);
+      this.#pulseEnvelope = phase < pulseDuration ? Math.sin((Math.PI * phase) / pulseDuration) : 0;
+    } else {
+      this.#pulseEnvelope = 0;
+    }
     const response = 1 - Math.exp(-delta * 12);
-    const leftTarget = canMove && leftHeld ? 1 : 0;
-    const rightTarget = canMove && rightHeld ? 1 : 0;
+    const leftTarget = canMove ? Math.max(leftHeld ? 1 : 0, this.#pulseEnvelope) : 0;
+    const rightTarget = canMove ? Math.max(rightHeld ? 1 : 0, this.#pulseEnvelope) : 0;
     this.#plungerStroke.left += (leftTarget - this.#plungerStroke.left) * response;
     this.#plungerStroke.right += (rightTarget - this.#plungerStroke.right) * response;
   }
@@ -131,6 +175,47 @@ export class Game {
       : `${label} plunger returning to home`;
   }
 
+  #togglePulse() {
+    if (!this.#pulseEnabled && !this.#isSystemReady()) {
+      this.#status.textContent = "Enable coil power and containment before pulsing";
+      this.#syncPulseUI();
+      return;
+    }
+
+    this.#pulseEnabled = !this.#pulseEnabled;
+    if (this.#pulseEnabled) {
+      this.#pulseStartedAt = this.#elapsed;
+      this.#status.textContent = "Magnetic pulse sequence started";
+    } else {
+      this.#pulseEnvelope = 0;
+      this.#status.textContent = "Magnetic pulse sequence stopped";
+    }
+    this.#syncPulseUI();
+  }
+
+  #syncPulseUI() {
+    this.#pulseButton.setAttribute("aria-pressed", String(this.#pulseEnabled));
+    this.#pulseToggleLabel.textContent = this.#pulseEnabled ? "Stop sequence" : "Start sequence";
+    this.#pulsePanel.dataset.active = String(this.#pulseEnabled);
+    this.#pulsePanel.style.setProperty("--pulse-interval", `${this.#pulseInterval}s`);
+    this.#pulseIntervalOutput.textContent = `${this.#pulseInterval.toFixed(2)} s`;
+    this.#pulseStatus.textContent = this.#pulseEnabled
+      ? `Running · ${this.#pulseInterval.toFixed(2)} s interval`
+      : this.#isSystemReady()
+        ? "Ready · waiting for sequence"
+        : "Standby · interlocks required";
+  }
+
+  #onPulseIntervalInput = () => {
+    const interval = Number(this.#pulseIntervalInput.value);
+    if (!Number.isFinite(interval) || interval <= 0 || !this.#pulseIntervalInput.checkValidity()) {
+      throw new Error("The magnetic pulse interval must be a valid positive value.");
+    }
+    this.#pulseInterval = interval;
+    if (this.#pulseEnabled) this.#pulseStartedAt = this.#elapsed;
+    this.#syncPulseUI();
+  };
+
   #activateControl(control) {
     switch (control) {
       case "power":
@@ -145,10 +230,19 @@ export class Game {
         this.#containmentEnabled = !this.#containmentEnabled;
         this.#status.textContent = this.#containmentEnabled ? "Containment field stable" : "Containment field offline";
         break;
+      case "pulse":
+        this.#togglePulse();
+        return;
       default:
         throw new Error(`Unknown solenoid control: ${control}`);
     }
 
+    if (!this.#isSystemReady() && this.#pulseEnabled) {
+      this.#pulseEnabled = false;
+      this.#pulseEnvelope = 0;
+      this.#status.textContent = "Pulse sequence stopped: safety interlock offline";
+      this.#syncPulseUI();
+    }
     this.#syncControls();
   }
 
@@ -443,6 +537,27 @@ export class Game {
       context.stroke();
     }
     context.restore();
+
+    if (this.#pulseEnvelope > 0.05) {
+      context.save();
+      context.globalAlpha = this.#pulseEnvelope * 0.65;
+      context.strokeStyle = "#a8fff0";
+      context.lineWidth = 2 + this.#pulseEnvelope * 2;
+      context.shadowColor = "#4fe7e2";
+      context.shadowBlur = 22;
+      context.beginPath();
+      context.ellipse(
+        480,
+        249,
+        95 + this.#pulseEnvelope * 190,
+        28 + this.#pulseEnvelope * 88,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      context.stroke();
+      context.restore();
+    }
 
     const casing = context.createLinearGradient(0, 193, 0, 292);
     casing.addColorStop(0, "#87918a");

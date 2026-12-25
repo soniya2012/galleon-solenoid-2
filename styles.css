@@ -245,6 +245,144 @@ canvas {
   margin-left: auto;
 }
 
+.pulse-panel {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(180px, 1.25fr) auto;
+  align-items: center;
+  gap: 22px;
+  margin-top: 12px;
+  padding: 15px 18px;
+  border: 1px solid #35464a;
+  border-radius: 8px;
+  background: linear-gradient(145deg, #1a282d, #101a1f);
+}
+
+.pulse-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pulse-light {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 50%;
+  background: #53615c;
+  box-shadow: 0 0 0 4px rgb(83 97 92 / 12%);
+}
+
+.pulse-panel[data-active="true"] .pulse-light {
+  background: #70e6ca;
+  box-shadow: 0 0 12px #70e6ca, 0 0 0 4px rgb(112 230 202 / 13%);
+  animation: pulse-signal var(--pulse-interval, 1s) infinite ease-in-out;
+}
+
+.pulse-title,
+.pulse-status {
+  margin: 0;
+}
+
+.pulse-title {
+  color: #dce5de;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pulse-status {
+  margin-top: 5px;
+  color: #84968e;
+  font: 10px "Consolas", monospace;
+}
+
+.pulse-panel[data-active="true"] .pulse-status {
+  color: #77d8c5;
+}
+
+.pulse-timing {
+  display: grid;
+  gap: 7px;
+  color: #aebcb5;
+  font-size: 11px;
+}
+
+.pulse-timing-heading,
+.pulse-range {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pulse-timing-heading {
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pulse-timing output,
+.pulse-range {
+  color: #91a49b;
+  font: 10px "Consolas", monospace;
+}
+
+.pulse-timing input {
+  width: 100%;
+  margin: 0;
+  accent-color: #74d8c2;
+  cursor: ew-resize;
+}
+
+.pulse-toggle {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 14px;
+  border: 1px solid #526c65;
+  border-radius: 6px;
+  background: #172a2c;
+  color: #83d9c4;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pulse-toggle:hover {
+  border-color: #84d9c3;
+  background: #1d3536;
+}
+
+.pulse-toggle:focus-visible {
+  outline: 2px solid #77d8c5;
+  outline-offset: 3px;
+}
+
+.pulse-toggle[aria-pressed="true"] {
+  border-color: #70e6ca;
+  background: #20413c;
+  color: #b8f5df;
+}
+
+@keyframes pulse-signal {
+  0%,
+  35% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+
+  60%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
 .game-footer {
   margin-top: 14px;
   color: #637984;
@@ -276,6 +414,16 @@ canvas {
     min-height: 62px;
   }
 
+  .pulse-panel {
+    grid-template-columns: 1fr auto;
+    gap: 16px;
+  }
+
+  .pulse-timing {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
   .game-footer span:last-child {
     text-align: right;
   }
@@ -287,5 +435,9 @@ canvas {
   *::after {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .pulse-panel[data-active="true"] .pulse-light {
+    animation: none;
   }
 }

@@ -54,6 +54,27 @@
           <kbd>F</kbd>
         </button>
       </section>
+      <section class="pulse-panel" id="pulse-panel" aria-label="Magnetic pulse sequencer" data-active="false">
+        <div class="pulse-summary">
+          <span class="pulse-light" aria-hidden="true"></span>
+          <div>
+            <p class="pulse-title">Magnetic pulse sequence</p>
+            <p class="pulse-status" id="pulse-status" aria-live="polite">Standby · interlocks required</p>
+          </div>
+        </div>
+        <label class="pulse-timing" for="pulse-interval">
+          <span class="pulse-timing-heading">
+            <span>Pulse interval</span>
+            <output id="pulse-interval-output" for="pulse-interval">1.00 s</output>
+          </span>
+          <input id="pulse-interval" type="range" min="0.5" max="2" step="0.25" value="1" />
+          <span class="pulse-range" aria-hidden="true"><span>0.50 s</span><span>2.00 s</span></span>
+        </label>
+        <button class="pulse-toggle" id="pulse-toggle" type="button" aria-pressed="false">
+          <span id="pulse-toggle-label">Start sequence</span>
+          <kbd>P</kbd>
+        </button>
+      </section>
       <footer class="game-footer">
         <span>LAB 04 / DEEP CORE</span>
         <span>MAGNETIC CONTAINMENT ARRAY</span>
