@@ -11,23 +11,49 @@
     <main class="game-shell">
       <header class="game-header">
         <div>
-          <p class="eyebrow">A relic sleeping beneath the waves</p>
+          <p class="eyebrow">Deep-sea magnetic research facility</p>
           <h1>Galleon <span>Solenoid</span></h1>
         </div>
-        <p class="controls-hint">Steer with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys</p>
+        <p class="controls-hint">Station keys <kbd>Q</kbd><kbd>E</kbd><kbd>F</kbd></p>
       </header>
       <section class="game-frame" aria-label="Galleon Solenoid game">
-        <canvas id="game-canvas" aria-label="Sail your galleon across the open sea">
+        <canvas id="game-canvas" aria-label="Solenoid control room with magnetic core and mechanical panels">
           Your browser does not support HTML5 Canvas.
         </canvas>
         <div class="game-status" aria-live="polite">
           <span class="status-dot"></span>
-          <span id="game-status">Ready to dive</span>
+          <span id="game-status">Systems on standby</span>
         </div>
       </section>
+      <section class="station-bank" aria-label="Interactive solenoid control stations">
+        <button class="station-button" type="button" data-control="power" data-active-label="ENERGIZED" data-idle-label="STANDBY" aria-pressed="false">
+          <span class="station-icon coil-icon" aria-hidden="true"></span>
+          <span class="station-copy">
+            <span class="station-label">Primary coil</span>
+            <span class="station-state">STANDBY</span>
+          </span>
+          <kbd>Q</kbd>
+        </button>
+        <button class="station-button" type="button" data-control="polarity" data-active-label="NORTH → SOUTH" data-idle-label="SOUTH → NORTH" aria-pressed="true">
+          <span class="station-icon polarity-icon" aria-hidden="true"></span>
+          <span class="station-copy">
+            <span class="station-label">Field polarity</span>
+            <span class="station-state">NORTH → SOUTH</span>
+          </span>
+          <kbd>E</kbd>
+        </button>
+        <button class="station-button" type="button" data-control="containment" data-active-label="FIELD STABLE" data-idle-label="FIELD OFF" aria-pressed="true">
+          <span class="station-icon containment-icon" aria-hidden="true"></span>
+          <span class="station-copy">
+            <span class="station-label">Containment</span>
+            <span class="station-state">FIELD STABLE</span>
+          </span>
+          <kbd>F</kbd>
+        </button>
+      </section>
       <footer class="game-footer">
-        <span>THE ABYSS / 182 M</span>
-        <span>Explore the forgotten decks</span>
+        <span>LAB 04 / DEEP CORE</span>
+        <span>MAGNETIC CONTAINMENT ARRAY</span>
       </footer>
     </main>
     <script type="module" src="./src/main.js"></script>

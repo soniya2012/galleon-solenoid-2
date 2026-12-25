@@ -1,20 +1,26 @@
 const WORLD_WIDTH = 960;
 const WORLD_HEIGHT = 540;
 const MAX_DELTA = 1 / 30;
-const SHIP_SPEED = 210;
+const CONTROL_STATES = new Map([
+  ["power", { activeLabel: "ENERGIZED", idleLabel: "STANDBY" }],
+  ["polarity", { activeLabel: "NORTH → SOUTH", idleLabel: "SOUTH → NORTH" }],
+  ["containment", { activeLabel: "FIELD STABLE", idleLabel: "FIELD OFF" }],
+]);
 
 export class Game {
   #canvas;
   #context;
   #status;
-  #keys = new Set();
-  #ship = { x: WORLD_WIDTH / 2, y: 330 };
+  #buttons = new Map();
+  #coilPowered = false;
+  #positivePolarity = true;
+  #containmentEnabled = true;
   #lastTime = 0;
   #elapsed = 0;
   #frame = 0;
   #resizeObserver;
 
-  constructor(canvas, status) {
+  constructor(canvas, status, buttons) {
     this.#canvas = canvas;
     this.#context = canvas.getContext("2d");
     this.#status = status;
@@ -23,11 +29,28 @@ export class Game {
       throw new Error("This browser could not create a 2D canvas context.");
     }
 
+    for (const button of buttons) {
+      const control = button.dataset.control;
+      if (!CONTROL_STATES.has(control)) {
+        throw new Error(`Unknown solenoid control: ${control}`);
+      }
+      if (!button.querySelector(".station-state")) {
+        throw new Error(`The ${control} station requires a state indicator.`);
+      }
+      this.#buttons.set(control, button);
+      button.addEventListener("click", () => this.#activateControl(control));
+    }
+
+    for (const control of CONTROL_STATES.keys()) {
+      if (!this.#buttons.has(control)) {
+        throw new Error(`The ${control} station button is missing.`);
+      }
+    }
+
+    this.#syncControls();
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
     this.#resizeObserver.observe(canvas);
     window.addEventListener("keydown", this.#onKeyDown);
-    window.addEventListener("keyup", this.#onKeyUp);
-    window.addEventListener("blur", this.#clearKeys);
     document.addEventListener("visibilitychange", this.#onVisibilityChange);
     this.#resize();
   }
@@ -40,28 +63,42 @@ export class Game {
     const delta = this.#lastTime === 0 ? 0 : Math.min((time - this.#lastTime) / 1000, MAX_DELTA);
     this.#lastTime = time;
     this.#elapsed += delta;
-
-    this.#update(delta);
     this.#render();
     this.#frame = requestAnimationFrame(this.#loop);
   };
 
-  #update(delta) {
-    let horizontal = 0;
-    let vertical = 0;
+  #activateControl(control) {
+    switch (control) {
+      case "power":
+        this.#coilPowered = !this.#coilPowered;
+        this.#status.textContent = this.#coilPowered ? "Primary coil energized" : "Coil power offline";
+        break;
+      case "polarity":
+        this.#positivePolarity = !this.#positivePolarity;
+        this.#status.textContent = `Polarity reversed: ${this.#positivePolarity ? "north to south" : "south to north"}`;
+        break;
+      case "containment":
+        this.#containmentEnabled = !this.#containmentEnabled;
+        this.#status.textContent = this.#containmentEnabled ? "Containment field stable" : "Containment field offline";
+        break;
+      default:
+        throw new Error(`Unknown solenoid control: ${control}`);
+    }
 
-    if (this.#keys.has("ArrowLeft") || this.#keys.has("a")) horizontal -= 1;
-    if (this.#keys.has("ArrowRight") || this.#keys.has("d")) horizontal += 1;
-    if (this.#keys.has("ArrowUp") || this.#keys.has("w")) vertical -= 1;
-    if (this.#keys.has("ArrowDown") || this.#keys.has("s")) vertical += 1;
+    this.#syncControls();
+  }
 
-    const magnitude = Math.hypot(horizontal, vertical) || 1;
-    this.#ship.x += (horizontal / magnitude) * SHIP_SPEED * delta;
-    this.#ship.y += (vertical / magnitude) * SHIP_SPEED * delta;
-    this.#ship.x = Math.max(235, Math.min(WORLD_WIDTH - 235, this.#ship.x));
-    this.#ship.y = Math.max(145, Math.min(WORLD_HEIGHT - 145, this.#ship.y));
-
-    if (horizontal || vertical) this.#status.textContent = "Exploring wreck";
+  #syncControls() {
+    for (const [control, button] of this.#buttons) {
+      const active = control === "power"
+        ? this.#coilPowered
+        : control === "polarity"
+          ? this.#positivePolarity
+          : this.#containmentEnabled;
+      const state = CONTROL_STATES.get(control);
+      button.setAttribute("aria-pressed", String(active));
+      button.querySelector(".station-state").textContent = active ? state.activeLabel : state.idleLabel;
+    }
   }
 
   #render() {
@@ -75,369 +112,389 @@ export class Game {
       0,
     );
 
-    this.#drawSea(context);
-    this.#drawSeabed(context);
-    this.#drawShip(context);
-    this.#drawParticles(context);
+    this.#drawRoom(context);
   }
 
-  #drawSea(context) {
-    const gradient = context.createLinearGradient(0, 0, 0, WORLD_HEIGHT);
-    gradient.addColorStop(0, "#287c87");
-    gradient.addColorStop(0.34, "#175765");
-    gradient.addColorStop(0.72, "#103b4b");
-    gradient.addColorStop(1, "#092635");
-    context.fillStyle = gradient;
+  #drawRoom(context) {
+    const wall = context.createLinearGradient(0, 0, 0, 420);
+    wall.addColorStop(0, "#243039");
+    wall.addColorStop(0.62, "#17232c");
+    wall.addColorStop(1, "#101a21");
+    context.fillStyle = wall;
     context.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-    for (let index = 0; index < 7; index += 1) {
-      const x = 40 + index * 150;
-      const sway = Math.sin(this.#elapsed * 0.18 + index) * 24;
-      const width = 55 + (index % 3) * 23;
-      const ray = context.createLinearGradient(0, 0, 0, 410);
-      ray.addColorStop(0, "rgba(191, 237, 214, 0.16)");
-      ray.addColorStop(1, "rgba(191, 237, 214, 0)");
-      context.fillStyle = ray;
+    context.fillStyle = "#202d34";
+    context.fillRect(0, 0, WORLD_WIDTH, 20);
+    context.fillStyle = "#111b20";
+    context.fillRect(0, 371, WORLD_WIDTH, 169);
+    context.strokeStyle = "rgba(135, 166, 164, 0.15)";
+    context.lineWidth = 2;
+    for (let x = 18; x < WORLD_WIDTH; x += 64) {
       context.beginPath();
-      context.moveTo(x - width / 2 + sway, 0);
-      context.lineTo(x + width / 2 + sway, 0);
-      context.lineTo(x + width * 1.7 + sway, 410);
-      context.lineTo(x - width * 1.7 + sway, 410);
-      context.closePath();
-      context.fill();
+      context.moveTo(x, 24);
+      context.lineTo(x, 366);
+      context.stroke();
     }
 
-    context.lineWidth = 1;
-    for (let index = 0; index < 28; index += 1) {
-      const x = (index * 173 + 23) % WORLD_WIDTH;
-      const y = 30 + (index * 53) % 270;
-      const drift = Math.sin(this.#elapsed * 0.42 + index) * 11;
-      const length = 26 + (index % 5) * 12;
-      context.strokeStyle = `rgba(198, 235, 208, ${0.08 + (index % 3) * 0.025})`;
-      context.beginPath();
-      context.moveTo(x + drift, y);
-      context.quadraticCurveTo(x + length / 2 + drift, y - 5, x + length + drift, y);
-      context.stroke();
+    this.#drawCeilingPipes(context);
+    this.#drawFloor(context);
+    this.#drawPorthole(context, 137, 174);
+    this.#drawGear(context, 819, 162);
+    this.#drawReadout(context);
+    this.#drawMagnet(context);
+    this.#drawConsole(context, 52, 343, "FIELD CONTROL", "#4fd9d1", this.#coilPowered);
+    this.#drawConsole(context, 658, 343, "CONTAINMENT", "#f0b45f", this.#containmentEnabled);
+    this.#drawDust(context);
+  }
+
+  #drawCeilingPipes(context) {
+    context.lineCap = "round";
+    context.strokeStyle = "#394950";
+    context.lineWidth = 17;
+    context.beginPath();
+    context.moveTo(0, 48);
+    context.lineTo(960, 48);
+    context.moveTo(45, 20);
+    context.lineTo(45, 91);
+    context.moveTo(912, 20);
+    context.lineTo(912, 104);
+    context.stroke();
+    context.strokeStyle = "#77877e";
+    context.lineWidth = 3;
+    context.beginPath();
+    context.moveTo(0, 43);
+    context.lineTo(960, 43);
+    context.stroke();
+
+    for (let x = 82; x < WORLD_WIDTH; x += 156) {
+      context.fillStyle = "#0d171c";
+      context.fillRect(x, 26, 38, 45);
+      context.fillStyle = "#35454a";
+      context.fillRect(x + 4, 31, 30, 35);
+      context.fillStyle = "#c09a58";
+      context.fillRect(x + 9, 36, 20, 3);
     }
   }
 
-  #drawSeabed(context) {
-    const sand = context.createLinearGradient(0, 430, 0, WORLD_HEIGHT);
-    sand.addColorStop(0, "#263f3d");
-    sand.addColorStop(1, "#172e2f");
-    context.fillStyle = sand;
+  #drawFloor(context) {
+    const floor = context.createLinearGradient(0, 374, 0, WORLD_HEIGHT);
+    floor.addColorStop(0, "#28363a");
+    floor.addColorStop(1, "#111a1e");
+    context.fillStyle = floor;
     context.beginPath();
-    context.moveTo(0, 475);
-    context.quadraticCurveTo(130, 433, 255, 472);
-    context.quadraticCurveTo(440, 510, 588, 462);
-    context.quadraticCurveTo(762, 420, WORLD_WIDTH, 476);
+    context.moveTo(0, 375);
+    context.lineTo(WORLD_WIDTH, 375);
     context.lineTo(WORLD_WIDTH, WORLD_HEIGHT);
     context.lineTo(0, WORLD_HEIGHT);
     context.closePath();
     context.fill();
 
-    context.strokeStyle = "rgba(190, 178, 126, 0.14)";
-    context.lineWidth = 2;
-    for (let index = 0; index < 8; index += 1) {
-      const y = 488 + index * 8;
+    context.strokeStyle = "rgba(141, 160, 146, 0.13)";
+    context.lineWidth = 1;
+    for (let x = -180; x <= 1100; x += 120) {
       context.beginPath();
-      context.moveTo(index * 125 - 30, y);
-      context.quadraticCurveTo(index * 125 + 35, y - 9, index * 125 + 95, y);
+      context.moveTo(480 + (x - 480) * 0.18, 375);
+      context.lineTo(x, WORLD_HEIGHT);
+      context.stroke();
+    }
+    for (let y = 411; y < WORLD_HEIGHT; y += 37) {
+      context.beginPath();
+      context.moveTo(0, y);
+      context.lineTo(WORLD_WIDTH, y);
       context.stroke();
     }
 
-    this.#drawKelp(context, 82, 475, 0.85);
-    this.#drawKelp(context, 160, 482, 0.58);
-    this.#drawKelp(context, 826, 469, 1.05);
-    this.#drawKelp(context, 884, 480, 0.7);
-    this.#drawCoral(context, 286, 482);
-    this.#drawCoral(context, 700, 476);
-
-    context.fillStyle = "#ad9562";
-    for (let index = 0; index < 24; index += 1) {
-      const x = (index * 131 + 41) % WORLD_WIDTH;
-      const y = 475 + (index * 17) % 61;
-      context.beginPath();
-      context.ellipse(x, y, 2 + index % 3, 1.5, 0, 0, Math.PI * 2);
-      context.fill();
-    }
-  }
-
-  #drawKelp(context, x, baseY, scale) {
     context.save();
-    context.translate(x, baseY);
-    context.scale(scale, scale);
-    for (let frond = 0; frond < 4; frond += 1) {
-      const sway = Math.sin(this.#elapsed * 0.6 + x + frond) * 12;
-      context.strokeStyle = frond % 2 ? "#315b4c" : "#3d7059";
-      context.lineWidth = 5 - frond * 0.5;
+    context.globalAlpha = 0.45;
+    for (let stripe = 0; stripe < 18; stripe += 1) {
+      const x = stripe * 62 - 20;
+      context.fillStyle = stripe % 2 ? "#bd8d43" : "#273235";
       context.beginPath();
-      context.moveTo(frond * 5 - 8, 0);
-      context.bezierCurveTo(
-        frond * 7 - 22 + sway,
-        -25,
-        frond * 8 + 9 - sway,
-        -48,
-        frond * 6 - 5 + sway,
-        -82 - frond * 6,
-      );
-      context.stroke();
-      context.fillStyle = "#47765a";
-      context.beginPath();
-      context.ellipse(frond * 6 - 8 + sway, -52 - frond * 5, 4, 11, -0.45, 0, Math.PI * 2);
+      context.moveTo(x, 431);
+      context.lineTo(x + 35, 431);
+      context.lineTo(x + 18, 456);
+      context.lineTo(x - 17, 456);
+      context.closePath();
       context.fill();
     }
     context.restore();
   }
 
-  #drawCoral(context, x, baseY) {
+  #drawPorthole(context, x, y) {
     context.save();
-    context.translate(x, baseY);
-    context.strokeStyle = "#a85c53";
-    context.lineWidth = 6;
-    context.lineCap = "round";
-    for (let branch = -1; branch <= 1; branch += 1) {
-      context.beginPath();
-      context.moveTo(0, 0);
-      context.lineTo(branch * 15, -20);
-      context.lineTo(branch * 12, -39 - Math.abs(branch) * 6);
-      context.moveTo(branch * 15, -20);
-      context.lineTo(branch * 27, -31);
-      context.stroke();
+    context.shadowColor = "rgba(69, 208, 207, 0.24)";
+    context.shadowBlur = 20;
+    context.fillStyle = "#080f13";
+    context.beginPath();
+    context.arc(x, y, 77, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+
+    context.fillStyle = "#18272c";
+    context.beginPath();
+    context.arc(x, y, 65, 0, Math.PI * 2);
+    context.fill();
+    const glass = context.createLinearGradient(x - 45, y - 50, x + 48, y + 52);
+    glass.addColorStop(0, "#306f73");
+    glass.addColorStop(0.5, "#163c47");
+    glass.addColorStop(1, "#0a202b");
+    context.fillStyle = glass;
+    context.beginPath();
+    context.arc(x, y, 55, 0, Math.PI * 2);
+    context.fill();
+
+    context.save();
+    context.beginPath();
+    context.arc(x, y, 53, 0, Math.PI * 2);
+    context.clip();
+    context.fillStyle = "rgba(87, 162, 144, 0.32)";
+    context.beginPath();
+    context.ellipse(x - 18, y + 33, 70, 18, -0.1, 0, Math.PI * 2);
+    context.fill();
+    for (let star = 0; star < 18; star += 1) {
+      context.fillStyle = `rgba(207, 231, 191, ${0.25 + (star % 3) * 0.12})`;
+      context.fillRect(x - 43 + (star * 37) % 85, y - 42 + (star * 23) % 76, 2, 2);
     }
     context.restore();
-  }
 
-  #drawShip(context) {
-    context.save();
-    context.translate(this.#ship.x, this.#ship.y);
-
-    context.fillStyle = "rgba(1, 13, 20, 0.38)";
-    context.beginPath();
-    context.ellipse(0, 72, 233, 29, 0, 0, Math.PI * 2);
-    context.fill();
-
-    context.fillStyle = "#392a27";
-    context.beginPath();
-    context.moveTo(-218, -26);
-    context.lineTo(188, -26);
-    context.lineTo(216, -3);
-    context.lineTo(176, 48);
-    context.quadraticCurveTo(8, 91, -156, 54);
-    context.lineTo(-203, 20);
-    context.closePath();
-    context.fill();
-    context.strokeStyle = "#a77848";
-    context.lineWidth = 5;
-    context.stroke();
-
-    const hullPlanks = ["#654431", "#704b32", "#5b3b2c", "#795135", "#49362b"];
-    for (let plank = 0; plank < hullPlanks.length; plank += 1) {
-      const y = plank * 12 - 5;
-      context.strokeStyle = hullPlanks[plank];
-      context.lineWidth = 7;
-      context.beginPath();
-      context.moveTo(-199 + plank * 5, y);
-      context.quadraticCurveTo(0, y + 11 + plank * 2, 190 - plank * 6, y + 1);
-      context.stroke();
-      context.strokeStyle = "rgba(219, 177, 111, 0.2)";
-      context.lineWidth = 1;
-      context.stroke();
-    }
-
-    context.fillStyle = "#89613b";
-    context.beginPath();
-    context.moveTo(-194, -34);
-    context.lineTo(164, -34);
-    context.lineTo(143, 7);
-    context.lineTo(-174, 7);
-    context.closePath();
-    context.fill();
-    for (let plank = 0; plank < 9; plank += 1) {
-      const x = -174 + plank * 39;
-      context.strokeStyle = plank % 2 ? "#b1844f" : "#745033";
-      context.lineWidth = 2;
-      context.beginPath();
-      context.moveTo(x, -31);
-      context.lineTo(x + 9, 5);
-      context.stroke();
-    }
-
-    context.strokeStyle = "#d2a66a";
-    context.lineWidth = 5;
-    context.beginPath();
-    context.moveTo(-201, -36);
-    context.lineTo(169, -36);
-    context.moveTo(-187, -24);
-    context.lineTo(178, -24);
-    context.stroke();
-    context.strokeStyle = "#b18b5b";
-    context.lineWidth = 2;
-    for (let post = 0; post < 15; post += 1) {
-      const x = -184 + post * 25;
-      context.beginPath();
-      context.moveTo(x, -35);
-      context.lineTo(x + 1, -20);
-      context.stroke();
-    }
-
-    context.fillStyle = "#735039";
-    context.beginPath();
-    context.rect(88, -91, 78, 58);
-    context.fill();
-    context.strokeStyle = "#bb925b";
-    context.lineWidth = 3;
-    context.stroke();
-    context.fillStyle = "#95714a";
-    context.fillRect(96, -82, 62, 10);
-    context.fillRect(96, -65, 62, 10);
-    context.fillStyle = "#192d31";
-    for (let window = 0; window < 3; window += 1) {
-      context.beginPath();
-      context.arc(106 + window * 23, -43, 5, 0, Math.PI * 2);
-      context.fill();
-      context.strokeStyle = "#d9b676";
-      context.lineWidth = 2;
-      context.stroke();
-    }
-
-    context.strokeStyle = "#67462f";
+    context.strokeStyle = "#9b8054";
     context.lineWidth = 8;
     context.beginPath();
-    context.moveTo(-99, -29);
-    context.lineTo(-106, -133);
-    context.lineTo(-32, -27);
-    context.moveTo(0, -30);
-    context.lineTo(8, -113);
-    context.lineTo(65, -29);
-    context.moveTo(-106, -133);
-    context.lineTo(-153, -156);
-    context.moveTo(8, -113);
-    context.lineTo(55, -139);
+    context.arc(x, y, 62, 0, Math.PI * 2);
     context.stroke();
-    context.strokeStyle = "#bb9661";
+    context.strokeStyle = "#c2a36d";
     context.lineWidth = 2;
     context.beginPath();
-    context.moveTo(-106, -130);
-    context.quadraticCurveTo(-60, -108, -31, -31);
-    context.moveTo(8, -110);
-    context.quadraticCurveTo(45, -82, 64, -31);
+    context.arc(x, y, 72, 0, Math.PI * 2);
     context.stroke();
-    context.fillStyle = "#b7a071";
+    for (let bolt = 0; bolt < 10; bolt += 1) {
+      const angle = (Math.PI * 2 * bolt) / 10;
+      context.fillStyle = "#d0b47f";
+      context.beginPath();
+      context.arc(x + Math.cos(angle) * 72, y + Math.sin(angle) * 72, 2.5, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  #drawGear(context, x, y) {
+    context.save();
+    context.translate(x, y);
+    context.rotate(this.#elapsed * 0.025);
+    context.fillStyle = "#3e4a4b";
+    context.strokeStyle = "#78847a";
+    context.lineWidth = 3;
     context.beginPath();
-    context.moveTo(-145, -127);
-    context.lineTo(-112, -118);
-    context.lineTo(-126, -91);
+    for (let tooth = 0; tooth < 24; tooth += 1) {
+      const angle = (Math.PI * 2 * tooth) / 24;
+      const radius = tooth % 2 ? 59 : 72;
+      const px = Math.cos(angle) * radius;
+      const py = Math.sin(angle) * radius;
+      if (tooth === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    }
     context.closePath();
     context.fill();
-
-    context.fillStyle = "#273d3d";
-    for (let port = 0; port < 6; port += 1) {
-      const x = -157 + port * 54;
-      context.beginPath();
-      context.ellipse(x, 16 + Math.abs(port - 2.5) * 2, 8, 6, 0, 0, Math.PI * 2);
-      context.fill();
-      context.strokeStyle = "#9b7149";
-      context.lineWidth = 2;
-      context.stroke();
-    }
-
-    context.fillStyle = "#c3a264";
+    context.stroke();
+    context.fillStyle = "#202b2f";
     context.beginPath();
-    context.arc(-171, -14, 13, 0, Math.PI * 2);
+    context.arc(0, 0, 45, 0, Math.PI * 2);
     context.fill();
-    context.strokeStyle = "#725234";
-    context.lineWidth = 2;
-    context.stroke();
-    context.strokeStyle = "#5a492f";
-    for (let ray = 0; ray < 8; ray += 1) {
-      const angle = (Math.PI * 2 * ray) / 8;
-      context.beginPath();
-      context.moveTo(-171 + Math.cos(angle) * 4, -14 + Math.sin(angle) * 4);
-      context.lineTo(-171 + Math.cos(angle) * 10, -14 + Math.sin(angle) * 10);
-      context.stroke();
-    }
-
-    context.fillStyle = "#49362b";
-    context.fillRect(-66, -28, 45, 29);
-    context.fillRect(23, -24, 34, 25);
-    context.strokeStyle = "#bd9053";
-    context.lineWidth = 3;
-    context.strokeRect(-66, -28, 45, 29);
-    context.strokeRect(23, -24, 34, 25);
+    context.strokeStyle = "#b18b55";
+    context.lineWidth = 5;
     context.beginPath();
-    context.moveTo(-44, -28);
-    context.lineTo(-44, 1);
-    context.moveTo(40, -24);
-    context.lineTo(40, 1);
+    context.arc(0, 0, 34, 0, Math.PI * 2);
     context.stroke();
-
-    context.fillStyle = "#be8751";
-    for (let barrel = 0; barrel < 3; barrel += 1) {
-      const x = -6 + barrel * 29;
-      context.beginPath();
-      context.ellipse(x, -4, 10, 13, 0, 0, Math.PI * 2);
-      context.fill();
-      context.strokeStyle = "#46382b";
-      context.lineWidth = 2;
-      context.stroke();
-      context.beginPath();
-      context.moveTo(x - 9, -8);
-      context.lineTo(x + 9, -8);
-      context.moveTo(x - 9, 1);
-      context.lineTo(x + 9, 1);
-      context.stroke();
-    }
-
-    context.strokeStyle = "#9c6b48";
-    context.lineWidth = 4;
+    context.fillStyle = "#161f23";
     context.beginPath();
-    context.moveTo(-211, -31);
-    context.lineTo(-262, -57);
-    context.moveTo(-249, -50);
-    context.lineTo(-263, -38);
-    context.stroke();
-
-    context.fillStyle = "#3e6952";
-    context.beginPath();
-    context.ellipse(-112, -35, 10, 23, -0.55, 0, Math.PI * 2);
-    context.ellipse(67, -35, 8, 19, 0.45, 0, Math.PI * 2);
-    context.ellipse(151, -34, 11, 25, -0.3, 0, Math.PI * 2);
+    context.arc(0, 0, 13, 0, Math.PI * 2);
     context.fill();
-
-    context.fillStyle = "rgba(17, 70, 76, 0.16)";
-    context.fillRect(-222, -160, 475, 260);
-    context.strokeStyle = "rgba(188, 213, 177, 0.28)";
-    context.lineWidth = 1;
-    context.beginPath();
-    context.moveTo(-214, -12);
-    context.quadraticCurveTo(0, 22, 202, -12);
-    context.stroke();
-
+    for (let spoke = 0; spoke < 6; spoke += 1) {
+      context.rotate(Math.PI / 3);
+      context.fillStyle = "#87918a";
+      context.fillRect(-4, -35, 8, 34);
+    }
     context.restore();
   }
 
-  #drawParticles(context) {
-    for (let index = 0; index < 68; index += 1) {
-      const phase = this.#elapsed * (7 + (index % 4) * 1.5);
-      const x = (index * 137 + 40 + Math.sin(phase * 0.35 + index) * 13) % WORLD_WIDTH;
-      const y = WORLD_HEIGHT - ((index * 83 + phase * 13) % WORLD_HEIGHT);
-      const radius = 1 + (index % 3) * 0.55;
-      context.fillStyle = index % 5 === 0 ? "rgba(217, 220, 164, 0.42)" : "rgba(195, 224, 215, 0.35)";
+  #drawReadout(context) {
+    context.fillStyle = "#111b20";
+    context.fillRect(320, 86, 320, 67);
+    context.strokeStyle = "#596963";
+    context.lineWidth = 3;
+    context.strokeRect(320, 86, 320, 67);
+    context.fillStyle = "#1b3034";
+    context.fillRect(329, 95, 302, 49);
+    context.fillStyle = "#88a29a";
+    context.font = "12px Consolas, monospace";
+    context.textAlign = "left";
+    context.fillText("MAGNETIC CONTAINMENT ARRAY", 343, 112);
+    context.fillStyle = this.#coilPowered ? "#8af4e6" : "#77928c";
+    context.font = "bold 20px Consolas, monospace";
+    context.fillText(this.#coilPowered ? "FIELD: ACTIVE" : "FIELD: STANDBY", 343, 135);
+    context.textAlign = "right";
+    context.fillStyle = "#c4a261";
+    context.font = "13px Consolas, monospace";
+    context.fillText(this.#positivePolarity ? "N  →  S" : "S  →  N", 615, 135);
+    context.textAlign = "left";
+  }
+
+  #drawMagnet(context) {
+    const fieldActive = this.#coilPowered && this.#containmentEnabled;
+    const glow = fieldActive ? "#4fe7e2" : "#568083";
+    const pulse = 0.65 + (Math.sin(this.#elapsed * 3) + 1) * 0.12;
+
+    context.save();
+    context.globalAlpha = fieldActive ? pulse : 0.23;
+    context.strokeStyle = glow;
+    context.lineWidth = fieldActive ? 3 : 2;
+    context.shadowColor = glow;
+    context.shadowBlur = fieldActive ? 25 : 4;
+    for (let arc = 0; arc < 4; arc += 1) {
       context.beginPath();
-      context.arc(x, y, radius, 0, Math.PI * 2);
-      context.fill();
+      context.ellipse(480, 246, 140 + arc * 27, 41 + arc * 16, 0, 0, Math.PI * 2);
+      context.stroke();
+    }
+    context.restore();
+
+    const casing = context.createLinearGradient(0, 194, 0, 295);
+    casing.addColorStop(0, "#87918a");
+    casing.addColorStop(0.19, "#4c5b5d");
+    casing.addColorStop(0.55, "#25363c");
+    casing.addColorStop(0.85, "#66716a");
+    casing.addColorStop(1, "#293539");
+    context.fillStyle = casing;
+    context.beginPath();
+    context.roundRect(335, 205, 290, 83, 22);
+    context.fill();
+    context.strokeStyle = "#a18e68";
+    context.lineWidth = 3;
+    context.stroke();
+
+    context.fillStyle = fieldActive ? "rgba(87, 231, 222, 0.42)" : "rgba(109, 155, 153, 0.2)";
+    context.shadowColor = glow;
+    context.shadowBlur = fieldActive ? 28 : 0;
+    context.fillRect(357, 222, 246, 48);
+    context.shadowBlur = 0;
+    context.strokeStyle = "#c28e58";
+    context.lineWidth = 4;
+    for (let winding = 0; winding < 17; winding += 1) {
+      const x = 365 + winding * 14;
+      context.beginPath();
+      context.ellipse(x, 246, 7, 44, 0, 0, Math.PI * 2);
+      context.stroke();
+      context.strokeStyle = "#f0c484";
+      context.lineWidth = 1;
+      context.beginPath();
+      context.ellipse(x - 2, 246, 5, 39, 0, Math.PI * 1.08, Math.PI * 1.92);
+      context.stroke();
+      context.strokeStyle = "#c28e58";
+      context.lineWidth = 4;
     }
 
-    for (let bubble = 0; bubble < 9; bubble += 1) {
-      const phase = this.#elapsed * (12 + bubble);
-      const x = (bubble * 113 + 72 + Math.sin(phase * 0.3) * 18) % WORLD_WIDTH;
-      const y = WORLD_HEIGHT - ((bubble * 71 + phase * 10) % WORLD_HEIGHT);
-      context.strokeStyle = "rgba(203, 235, 229, 0.38)";
-      context.lineWidth = 1.5;
+    context.fillStyle = "#202b2f";
+    for (const x of [343, 612]) {
       context.beginPath();
-      context.arc(x, y, 2 + (bubble % 3), 0, Math.PI * 2);
+      context.ellipse(x, 246, 13, 50, 0, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = "#c6a46b";
+      context.lineWidth = 4;
       context.stroke();
+    }
+    context.fillStyle = "#b8a37a";
+    context.font = "bold 14px Consolas, monospace";
+    context.textAlign = "center";
+    context.fillText(this.#positivePolarity ? "N" : "S", 343, 251);
+    context.fillText(this.#positivePolarity ? "S" : "N", 612, 251);
+    context.textAlign = "left";
+
+    context.fillStyle = "#454f4e";
+    context.fillRect(392, 288, 176, 31);
+    context.fillStyle = "#717d76";
+    context.fillRect(402, 291, 156, 8);
+    context.fillStyle = "#4a5553";
+    context.fillRect(422, 318, 116, 15);
+    context.fillStyle = "#68746d";
+    context.fillRect(409, 330, 143, 7);
+
+    if (fieldActive) {
+      for (let spark = 0; spark < 12; spark += 1) {
+        const angle = this.#elapsed * (0.9 + spark * 0.03) + spark * 0.9;
+        const radiusX = 128 + (spark % 3) * 14;
+        const radiusY = 37 + (spark % 4) * 9;
+        const x = 480 + Math.cos(angle) * radiusX;
+        const y = 246 + Math.sin(angle) * radiusY;
+        context.fillStyle = spark % 2 ? "#b3fff0" : "#53dcd5";
+        context.shadowColor = "#56e9df";
+        context.shadowBlur = 12;
+        context.beginPath();
+        context.arc(x, y, 2 + spark % 2, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.shadowBlur = 0;
+    }
+  }
+
+  #drawConsole(context, x, y, label, accent, active) {
+    context.fillStyle = "#10191d";
+    context.beginPath();
+    context.roundRect(x, y, 250, 96, 10);
+    context.fill();
+    context.strokeStyle = "#66716a";
+    context.lineWidth = 3;
+    context.stroke();
+
+    context.fillStyle = "#263438";
+    context.fillRect(x + 10, y + 10, 230, 22);
+    context.fillStyle = accent;
+    context.font = "bold 12px Consolas, monospace";
+    context.fillText(label, x + 19, y + 26);
+
+    context.fillStyle = "#152326";
+    context.fillRect(x + 16, y + 40, 88, 42);
+    context.strokeStyle = "#586761";
+    context.lineWidth = 2;
+    context.strokeRect(x + 16, y + 40, 88, 42);
+    context.fillStyle = active ? "#75e9d5" : "#6b9c94";
+    context.font = "bold 17px Consolas, monospace";
+    context.fillText(active ? "ON" : "OFF", x + 27, y + 67);
+    context.fillStyle = "#8b9a8d";
+    context.font = "10px Consolas, monospace";
+    context.fillText(active ? "NOMINAL" : "IDLE", x + 27, y + 78);
+
+    for (let dial = 0; dial < 3; dial += 1) {
+      const cx = x + 137 + dial * 33;
+      const cy = y + 59;
+      context.fillStyle = "#070d10";
+      context.beginPath();
+      context.arc(cx, cy, 12, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = "#68766e";
+      context.lineWidth = 2;
+      context.stroke();
+      context.strokeStyle = dial === 0 && active ? accent : "#bb8950";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(cx, cy);
+      context.lineTo(cx + Math.cos(dial + (active ? 0.4 : -0.8)) * 8, cy + Math.sin(dial + (active ? 0.4 : -0.8)) * 8);
+      context.stroke();
+    }
+    context.fillStyle = active ? accent : "#704e43";
+    context.shadowColor = active ? accent : "transparent";
+    context.shadowBlur = active ? 11 : 0;
+    context.beginPath();
+    context.arc(x + 226, y + 58, 5, 0, Math.PI * 2);
+    context.fill();
+    context.shadowBlur = 0;
+  }
+
+  #drawDust(context) {
+    for (let mote = 0; mote < 42; mote += 1) {
+      const x = (mote * 193 + 37) % WORLD_WIDTH;
+      const y = (mote * 89 + this.#elapsed * (7 + mote % 3)) % 360;
+      context.fillStyle = `rgba(190, 205, 180, ${0.1 + (mote % 4) * 0.035})`;
+      context.beginPath();
+      context.arc(x + Math.sin(this.#elapsed + mote) * 2, y, 1 + (mote % 2) * 0.5, 0, Math.PI * 2);
+      context.fill();
     }
   }
 
@@ -450,28 +507,25 @@ export class Game {
   }
 
   #onKeyDown = (event) => {
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(key)) {
-      event.preventDefault();
-    }
-    this.#keys.add(key);
+    if (event.repeat) return;
+    const key = event.key.toLowerCase();
+    const control = new Map([
+      ["q", "power"],
+      ["e", "polarity"],
+      ["f", "containment"],
+    ]).get(key);
+    if (!control) return;
+    event.preventDefault();
+    this.#activateControl(control);
   };
-
-  #onKeyUp = (event) => {
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    this.#keys.delete(key);
-  };
-
-  #clearKeys = () => this.#keys.clear();
 
   #onVisibilityChange = () => {
     if (document.hidden) {
       cancelAnimationFrame(this.#frame);
       this.#lastTime = 0;
-      this.#clearKeys();
-      this.#status.textContent = "Paused";
+      this.#status.textContent = "Systems paused";
     } else {
-      this.#status.textContent = "Ready to dive";
+      this.#status.textContent = "Systems on standby";
       this.#frame = requestAnimationFrame(this.#loop);
     }
   };
