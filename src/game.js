@@ -196,6 +196,14 @@ export class Game {
 
   #announcePlunger(side, moving) {
     const label = side === "left" ? "Left" : "Right";
+    if (!moving && this.#locksUnlocked) {
+      this.#status.textContent = "Sequence complete · pin locks released";
+      return;
+    }
+    if (!moving && this.#sequenceStatus.textContent.startsWith("Incorrect pulse")) {
+      this.#status.textContent = "Incorrect pulse pattern";
+      return;
+    }
     this.#status.textContent = moving
       ? this.#isSystemReady()
         ? `${label} plunger moving`
@@ -331,6 +339,10 @@ export class Game {
       this.#pulseEnvelope = 0;
       this.#status.textContent = "Pulse sequence stopped: safety interlock offline";
       this.#syncPulseUI();
+    }
+    if (!this.#isSystemReady() && this.#sequenceProgress > 0 && !this.#locksUnlocked) {
+      this.#sequenceProgress = 0;
+      this.#syncSequenceUI("Sequence cleared · safety interlock offline");
     }
     this.#syncControls();
   }
@@ -568,17 +580,19 @@ export class Game {
     const leftActive = this.#isSystemReady() && this.#plungerStroke.left > 0.05;
     const rightActive = this.#isSystemReady() && this.#plungerStroke.right > 0.05;
     const fieldActive = leftActive || rightActive;
-    const fieldLabel = fieldActive
-      ? leftActive && rightActive
-        ? "FIELD: BOTH ACTIVE"
-        : leftActive
-          ? "FIELD: LEFT ACTIVE"
-          : "FIELD: RIGHT ACTIVE"
-      : this.#isSystemReady()
-        ? "FIELD: ARMED"
-        : this.#coilPowered
-          ? "FIELD: UNCONTAINED"
-          : "FIELD: STANDBY";
+    const fieldLabel = this.#locksUnlocked
+      ? "PIN LOCKS: RELEASED"
+      : fieldActive
+        ? leftActive && rightActive
+          ? "FIELD: BOTH ACTIVE"
+          : leftActive
+            ? "FIELD: LEFT ACTIVE"
+            : "FIELD: RIGHT ACTIVE"
+        : this.#isSystemReady()
+          ? "FIELD: ARMED"
+          : this.#coilPowered
+            ? "FIELD: UNCONTAINED"
+            : "FIELD: STANDBY";
     context.fillStyle = "#111b20";
     context.fillRect(320, 86, 320, 67);
     context.strokeStyle = "#596963";
@@ -590,7 +604,9 @@ export class Game {
     context.font = "12px Consolas, monospace";
     context.textAlign = "left";
     context.fillText("MAGNETIC CONTAINMENT ARRAY", 343, 112);
-    context.fillStyle = fieldActive
+    context.fillStyle = this.#locksUnlocked
+      ? "#8af4e6"
+      : fieldActive
       ? "#8af4e6"
       : this.#isSystemReady()
         ? "#9bc7a9"
@@ -676,8 +692,10 @@ export class Game {
 
     this.#drawPlunger(context, leftPlunger, true);
     this.#drawPlunger(context, rightPlunger, false);
-    this.#drawPinLock(context, leftPlunger, leftActive);
-    this.#drawPinLock(context, rightPlunger, rightActive);
+    const leftLockReleased = leftActive || this.#locksUnlocked;
+    const rightLockReleased = rightActive || this.#locksUnlocked;
+    this.#drawPinLock(context, leftPlunger, leftLockReleased);
+    this.#drawPinLock(context, rightPlunger, rightLockReleased);
 
     context.strokeStyle = "#9ba49a";
     context.lineWidth = 9;
@@ -737,8 +755,8 @@ export class Game {
     context.fillStyle = "#819088";
     context.font = "10px Consolas, monospace";
     context.textAlign = "center";
-    context.fillText(leftActive ? "PIN FREE" : "PIN LOCK", 350, 337);
-    context.fillText(rightActive ? "PIN FREE" : "PIN LOCK", 610, 337);
+    context.fillText(leftLockReleased ? "PIN FREE" : "PIN LOCK", 350, 337);
+    context.fillText(rightLockReleased ? "PIN FREE" : "PIN LOCK", 610, 337);
     context.textAlign = "left";
 
     if (fieldActive) {
