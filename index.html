@@ -47,6 +47,57 @@
             <span class="tutorial-step-state">0 / 3</span>
           </li>
         </ol>
+        <section class="lesson-library" aria-label="Mechanic tutorials">
+          <details class="lesson-card">
+            <summary>
+              <span class="lesson-index">01</span>
+              <span class="lesson-name">Magnetic pulses</span>
+              <span class="lesson-hint">Timing &amp; field</span>
+            </summary>
+            <div class="lesson-copy">
+              <p>A pulse is a short burst of magnetic force that drives both plungers and lights the field arcs.</p>
+              <ul>
+                <li>Energize the coil and keep containment stable.</li>
+                <li>Set the interval from 0.50 to 2.00 seconds, then press <kbd>P</kbd> or Start sequence.</li>
+                <li>Watch the pulse meter and field glow; press <kbd>P</kbd> again to stop.</li>
+              </ul>
+              <a class="lesson-action" href="#pulse-panel">Go to the pulse sequencer</a>
+            </div>
+          </details>
+          <details class="lesson-card">
+            <summary>
+              <span class="lesson-index">02</span>
+              <span class="lesson-name">Plunger alignment</span>
+              <span class="lesson-hint">Calibrate both</span>
+            </summary>
+            <div class="lesson-copy">
+              <p>Each green lamp confirms that one plunger has reached its alignment mark.</p>
+              <ul>
+                <li>Turn on the primary coil with <kbd>Q</kbd>; leave containment on with <kbd>F</kbd>.</li>
+                <li>Press and hold <kbd>A</kbd> for LEFT and <kbd>D</kbd> for RIGHT until each lamp turns green. Press-and-hold either assembly also works.</li>
+                <li>If moving ballast blocks a lane, keep holding and wait for it to clear.</li>
+              </ul>
+              <a class="lesson-action" href="#game-canvas">Go to the solenoid assembly</a>
+            </div>
+          </details>
+          <details class="lesson-card">
+            <summary>
+              <span class="lesson-index">03</span>
+              <span class="lesson-name">Pin-lock activation</span>
+              <span class="lesson-hint">Three-step code</span>
+            </summary>
+            <div class="lesson-copy">
+              <p>Once both lamps are green, pulse the correct side with the matching field direction:</p>
+              <ol>
+                <li>LEFT with N → S</li>
+                <li>RIGHT with S → N</li>
+                <li>LEFT with N → S</li>
+              </ol>
+              <p>Tap <kbd>A</kbd>/<kbd>D</kbd> or click the matching plunger to submit each step; the repeating sequencer does not enter the code for you. Check the polarity station before each pulse. Press <kbd>E</kbd> to reverse it between steps 1–2 and 2–3. A wrong side or direction restarts the code.</p>
+              <a class="lesson-action" href="#lock-console">View the pin-lock code</a>
+            </div>
+          </details>
+        </section>
       </section>
       <section class="game-hud" aria-label="Mission HUD">
         <div class="hud-card hud-pulse">
@@ -85,7 +136,7 @@
         </div>
       </section>
       <section class="game-frame" aria-label="Galleon Solenoid game">
-        <canvas id="game-canvas" aria-label="Magnetic solenoid assemblies with moving cannon ballast. Hold A or left arrow, or press and hold each plunger, until its alignment lamp turns green. After alignment, tap A or D to enter the pin-lock sequence. Wait for a clear lane to avoid collisions.">
+        <canvas id="game-canvas" tabindex="0" aria-label="Magnetic solenoid assemblies with moving cannon ballast. Hold A or left arrow, or press and hold each plunger, until its alignment lamp turns green. After alignment, tap A or D to enter the pin-lock sequence. Wait for a clear lane to avoid collisions.">
           Your browser does not support HTML5 Canvas.
         </canvas>
         <div class="game-status" aria-live="polite">
@@ -94,7 +145,7 @@
         </div>
       </section>
       <section class="station-bank" aria-label="Interactive solenoid control stations">
-        <button class="station-button" type="button" data-control="power" data-active-label="ENERGIZED" data-idle-label="STANDBY" aria-pressed="false">
+        <button class="station-button" id="station-power" type="button" data-control="power" data-active-label="ENERGIZED" data-idle-label="STANDBY" aria-pressed="false">
           <span class="station-icon coil-icon" aria-hidden="true"></span>
           <span class="station-copy">
             <span class="station-label">Primary coil</span>
