@@ -183,8 +183,8 @@ export class Game {
     const rightCandidate = this.#plungerStroke.right + (1 - this.#plungerStroke.right) * response;
     const leftBlocked = leftRequested && this.#ballastCollision("left", 331 + leftCandidate * 18);
     const rightBlocked = rightRequested && this.#ballastCollision("right", 629 - rightCandidate * 18);
-    this.#handleBallastCollision("left", leftBlocked);
-    this.#handleBallastCollision("right", rightBlocked);
+    this.#handleBallastCollision("left", leftBlocked, leftHeld);
+    this.#handleBallastCollision("right", rightBlocked, rightHeld);
 
     if (leftRequested && !leftBlocked && this.#pendingSequencePulses.delete("left")) {
       this.#recordSequencePulse("left");
@@ -209,14 +209,22 @@ export class Game {
       && plunger.bottom > obstacle.top;
   }
 
-  #handleBallastCollision(side, blocked) {
+  #tryRegisterSequencePulse(side) {
+    if (!this.#isSystemReady()) return;
+    const centerX = side === "left" ? 349 : 611;
+    if (this.#ballastCollision(side, centerX)) return;
+    if (this.#pendingSequencePulses.delete(side)) this.#recordSequencePulse(side);
+  }
+
+  #handleBallastCollision(side, blocked, manuallyHeld) {
     if (blocked && !this.#blockedPlungers[side]) {
       const label = side === "left" ? "Left" : "Right";
       this.#status.textContent = `Cannon ballast collision · ${label.toLowerCase()} plunger blocked`;
-      if (this.#sequenceProgress > 0 && !this.#locksUnlocked) {
+      const awaitingPulse = this.#pendingSequencePulses.has(side);
+      if (manuallyHeld && !awaitingPulse && this.#sequenceProgress > 0 && !this.#locksUnlocked) {
         this.#sequenceProgress = 0;
         this.#syncSequenceUI("Ballast collision · sequence reset");
-      } else if (!this.#locksUnlocked) {
+      } else if (manuallyHeld && !this.#locksUnlocked) {
         this.#syncSequenceUI("Ballast collision · wait for a clear lane");
       }
     }
@@ -308,7 +316,7 @@ export class Game {
     } else if (message) {
       this.#sequenceStatus.textContent = message;
     } else if (this.#sequenceProgress === 0) {
-      this.#sequenceStatus.textContent = "Awaiting step 1 · LEFT / N → S";
+      this.#sequenceStatus.textContent = "Wait for a clear lane · LEFT / N → S";
     } else {
       const next = LOCK_SEQUENCE[this.#sequenceProgress];
       this.#sequenceStatus.textContent = `Step ${this.#sequenceProgress} of 3 accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`;
@@ -1122,6 +1130,7 @@ export class Game {
         this.#keys.add(key);
         this.#pendingSequencePulses.add(side);
         this.#announcePlunger(side, true);
+        this.#tryRegisterSequencePulse(side);
       }
       return;
     }
@@ -1152,6 +1161,7 @@ export class Game {
     this.#pendingSequencePulses.add(side);
     this.#canvas.setPointerCapture(event.pointerId);
     this.#announcePlunger(side, true);
+    this.#tryRegisterSequencePulse(side);
   };
 
   #onPointerUp = (event) => {
