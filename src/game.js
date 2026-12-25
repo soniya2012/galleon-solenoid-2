@@ -57,6 +57,8 @@ export class Game {
   #level = LEVELS[0];
   #playing = false;
   #resumeAvailable = false;
+  #laneProgress = { left: 0, right: 0 };
+  #splitLaneStatuses = { left: null, right: null };
   #highestUnlockedLevel = 1;
   #completedLevels = new Set();
   #progressWarning = "";
@@ -108,7 +110,7 @@ export class Game {
       !(sequencePanel instanceof HTMLElement)
       || !(reset instanceof HTMLButtonElement)
       || !(sequenceStatus instanceof HTMLElement)
-      || !(list instanceof HTMLOListElement)
+      || !(list instanceof HTMLElement)
       || !(mark instanceof HTMLElement)
     ) {
       throw new Error("The pin-lock sequence is missing a required control.");
@@ -354,42 +356,104 @@ export class Game {
   }
 
   #buildSequenceUI() {
-    const sequence = this.#level.sequence;
     this.#sequenceList.replaceChildren();
     this.#hud.lockMeter.replaceChildren();
-    this.#sequenceSteps = sequence.map((step, index) => {
-      const item = document.createElement("li");
-      item.className = "sequence-step";
-      item.dataset.state = index === 0 ? "current" : "pending";
+    this.#sequenceSteps = [];
+    this.#splitLaneStatuses = { left: null, right: null };
 
-      const number = document.createElement("span");
-      number.className = "sequence-index";
-      number.textContent = String(index + 1).padStart(2, "0");
+    if (this.#level.splitSequences) {
+      const lanes = document.createElement("div");
+      lanes.className = "split-locks";
+      for (const side of ["left", "right"]) {
+        const lane = document.createElement("section");
+        lane.className = "split-lane";
+        lane.dataset.lane = side;
+        lane.setAttribute("aria-labelledby", `split-lane-title-${side}`);
 
-      const side = document.createElement("span");
-      side.className = "sequence-side";
-      side.textContent = step.side.toUpperCase();
+        const heading = document.createElement("div");
+        heading.className = "split-lane-heading";
+        const title = document.createElement("h3");
+        title.id = `split-lane-title-${side}`;
+        title.textContent = `${side.toUpperCase()} TARGET`;
+        const status = document.createElement("span");
+        status.className = "split-lane-status";
+        this.#splitLaneStatuses[side] = status;
+        heading.append(title, status);
 
-      const polarity = document.createElement("span");
-      polarity.className = "sequence-polarity";
-      polarity.textContent = step.positivePolarity ? "N → S" : "S → N";
+        const list = document.createElement("ol");
+        list.className = "lock-sequence";
+        list.setAttribute("aria-label", `${side} lane pin-lock code`);
+        this.#level.splitSequences[side].forEach((step, index) => {
+          this.#appendSequenceStep(list, step, index, side);
+        });
+        lane.append(heading, list);
+        lanes.append(lane);
+      }
+      this.#sequenceList.append(lanes);
+    } else {
+      const list = document.createElement("ol");
+      list.className = "lock-sequence";
+      list.setAttribute(
+        "aria-label",
+        `Required sequence: ${this.#level.sequence.map((step) => (
+          `${step.side} ${step.positivePolarity ? "north-to-south" : "south-to-north"}`
+        )).join(", ")}`,
+      );
+      this.#level.sequence.forEach((step, index) => this.#appendSequenceStep(list, step, index));
+      this.#sequenceList.append(list);
+    }
 
-      item.append(number, side, polarity);
-      this.#sequenceList.append(item);
-
-      const meterStep = document.createElement("span");
-      meterStep.className = "hud-lock-step";
-      this.#hud.lockMeter.append(meterStep);
-      return item;
-    });
     this.#hud.lockSteps = Array.from(this.#hud.lockMeter.children);
-    this.#sequenceMark.textContent = String(sequence.length).padStart(2, "0");
-    this.#sequenceList.setAttribute(
-      "aria-label",
-      `Required sequence: ${sequence.map((step) => (
-        `${step.side} ${step.positivePolarity ? "north-to-south" : "south-to-north"}`
-      )).join(", ")}`,
-    );
+    this.#sequenceMark.textContent = String(this.#sequenceLength()).padStart(2, "0");
+  }
+
+  #appendSequenceStep(list, step, index, lane = null) {
+    const item = document.createElement("li");
+    item.className = "sequence-step";
+    item.dataset.state = index === 0 ? "current" : "pending";
+    item.dataset.sequenceIndex = String(index);
+    if (lane) item.dataset.lane = lane;
+
+    const number = document.createElement("span");
+    number.className = "sequence-index";
+    number.textContent = String(index + 1).padStart(2, "0");
+
+    const side = document.createElement("span");
+    side.className = "sequence-side";
+    side.textContent = step.side.toUpperCase();
+
+    const polarity = document.createElement("span");
+    polarity.className = "sequence-polarity";
+    polarity.textContent = step.positivePolarity ? "N → S" : "S → N";
+
+    item.append(number, side, polarity);
+    list.append(item);
+    this.#sequenceSteps.push(item);
+
+    const meterStep = document.createElement("span");
+    meterStep.className = "hud-lock-step";
+    meterStep.dataset.sequenceIndex = String(index);
+    if (lane) meterStep.dataset.lane = lane;
+    this.#hud.lockMeter.append(meterStep);
+  }
+
+  #sequenceLength() {
+    if (this.#level.splitSequences) {
+      return this.#level.splitSequences.left.length + this.#level.splitSequences.right.length;
+    }
+    return this.#level.sequence.length;
+  }
+
+  #isLaneUnlocked(side) {
+    return this.#level.splitSequences
+      ? this.#laneProgress[side] >= this.#level.splitSequences[side].length
+      : this.#locksUnlocked;
+  }
+
+  #allSplitTargetsUnlocked() {
+    return this.#level.splitSequences
+      && this.#isLaneUnlocked("left")
+      && this.#isLaneUnlocked("right");
   }
 
   #showLevelSelect() {
@@ -448,6 +512,8 @@ export class Game {
     this.#pulseEnvelope = 0;
     this.#pulseStartedAt = this.#elapsed;
     this.#sequenceProgress = 0;
+    this.#laneProgress.left = 0;
+    this.#laneProgress.right = 0;
     this.#locksUnlocked = false;
     this.#score = 0;
     this.#runTime = 0;
@@ -672,6 +738,10 @@ export class Game {
 
   #recordSequencePulse(side) {
     if (!this.#playing || !this.#isSystemReady() || this.#locksUnlocked) return;
+    if (this.#level.splitSequences) {
+      this.#recordSplitLanePulse(side);
+      return;
+    }
 
     const sequence = this.#level.sequence;
     const expected = sequence[this.#sequenceProgress];
@@ -690,7 +760,7 @@ export class Game {
 
     this.#sequenceProgress += 1;
     this.#score += 100;
-    if (this.#sequenceProgress === sequence.length) {
+    if (this.#sequenceProgress === this.#sequenceLength()) {
       this.#locksUnlocked = true;
       this.#score += 500;
       this.#completeCurrentLevel();
@@ -704,16 +774,64 @@ export class Game {
     this.#status.textContent = `Pulse ${this.#sequenceProgress} of ${sequence.length} accepted`;
   }
 
+  #recordSplitLanePulse(side) {
+    const sequence = this.#level.splitSequences[side];
+    if (this.#laneProgress[side] >= sequence.length) return;
+    const expected = sequence[this.#laneProgress[side]];
+    if (expected.positivePolarity !== this.#positivePolarity) {
+      const first = sequence[0];
+      this.#laneProgress[side] = first.positivePolarity === this.#positivePolarity ? 1 : 0;
+      if (this.#laneProgress[side] === 1) this.#score += 100;
+      this.#sequenceProgress = this.#laneProgress.left + this.#laneProgress.right;
+      this.#syncSequenceUI(`${side.toUpperCase()} lane mismatch · that lane's code restarted`);
+      this.#status.textContent = `${side.toUpperCase()} lane pulse incorrect`;
+      return;
+    }
+
+    this.#laneProgress[side] += 1;
+    this.#sequenceProgress = this.#laneProgress.left + this.#laneProgress.right;
+    this.#score += 100;
+    if (this.#allSplitTargetsUnlocked()) {
+      this.#locksUnlocked = true;
+      this.#score += 500;
+      this.#completeCurrentLevel();
+      return;
+    }
+
+    const laneComplete = this.#isLaneUnlocked(side);
+    this.#syncSequenceUI(
+      laneComplete
+        ? `${side.toUpperCase()} target open · complete the other lane`
+        : `${side.toUpperCase()} lane step ${this.#laneProgress[side]} of ${sequence.length} accepted`,
+    );
+    this.#status.textContent = laneComplete
+      ? `${side.toUpperCase()} target released · other target still locked`
+      : `${side.toUpperCase()} lane pulse ${this.#laneProgress[side]} of ${sequence.length} accepted`;
+  }
+
   #syncSequenceUI(message) {
     this.#sequencePanel.dataset.unlocked = String(this.#locksUnlocked);
     this.#sequenceReset.disabled = !this.#playing;
-    this.#sequenceSteps.forEach((step, index) => {
-      step.dataset.state = this.#locksUnlocked || index < this.#sequenceProgress
+    this.#sequenceSteps.forEach((step) => {
+      const lane = step.dataset.lane;
+      const sequenceIndex = Number(step.dataset.sequenceIndex);
+      const progress = lane ? this.#laneProgress[lane] : this.#sequenceProgress;
+      step.dataset.state = this.#locksUnlocked || sequenceIndex < progress
         ? "complete"
-        : index === this.#sequenceProgress
+        : sequenceIndex === progress
           ? "current"
           : "pending";
     });
+    if (this.#level.splitSequences) {
+      for (const side of ["left", "right"]) {
+        const laneComplete = this.#isLaneUnlocked(side);
+        const status = this.#splitLaneStatuses[side];
+        status.textContent = laneComplete
+          ? "TARGET OPEN"
+          : `${this.#laneProgress[side]} / ${this.#level.splitSequences[side].length}`;
+        status.parentElement.parentElement.dataset.unlocked = String(laneComplete);
+      }
+    }
 
     if (this.#locksUnlocked) {
       this.#sequenceStatus.textContent = "Sequence complete · pin locks released";
@@ -722,12 +840,20 @@ export class Game {
       this.#sequenceStatus.textContent = `Align both plungers first · ${alignedCount} of 2 calibrated`;
     } else if (message) {
       this.#sequenceStatus.textContent = message;
+    } else if (this.#level.splitSequences) {
+      const left = this.#isLaneUnlocked("left")
+        ? "OPEN"
+        : `${this.#laneProgress.left}/${this.#level.splitSequences.left.length}`;
+      const right = this.#isLaneUnlocked("right")
+        ? "OPEN"
+        : `${this.#laneProgress.right}/${this.#level.splitSequences.right.length}`;
+      this.#sequenceStatus.textContent = `Split lanes · LEFT ${left} · RIGHT ${right}`;
     } else if (this.#sequenceProgress === 0) {
       const first = this.#level.sequence[0];
       this.#sequenceStatus.textContent = `Wait for a clear lane · ${first.side.toUpperCase()} / ${first.positivePolarity ? "N → S" : "S → N"}`;
     } else {
       const next = this.#level.sequence[this.#sequenceProgress];
-      this.#sequenceStatus.textContent = `Step ${this.#sequenceProgress} of ${this.#level.sequence.length} accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`;
+      this.#sequenceStatus.textContent = `Step ${this.#sequenceProgress} of ${this.#sequenceLength()} accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`;
     }
     this.#syncHud();
     this.#syncTutorial();
@@ -742,14 +868,16 @@ export class Game {
 
     this.#tutorial.panel.dataset.step = ["systems", "alignment", "sequence", "complete"][currentStep];
     this.#tutorial.badge.textContent = complete ? "LEVEL COMPLETE" : `Step ${currentStep + 1} / 3`;
-    const next = this.#level.sequence[this.#sequenceProgress];
+    const instruction = this.#level.splitSequences
+      ? `Clear LEFT (${this.#laneProgress.left}/${this.#level.splitSequences.left.length}) and RIGHT (${this.#laneProgress.right}/${this.#level.splitSequences.right.length}) codes in either order. A wrong pulse resets only its own lane.`
+      : `Enter the ${this.#sequenceLength()}-pulse code shown below. Next: ${this.#level.sequence[this.#sequenceProgress]?.side.toUpperCase()} / ${this.#level.sequence[this.#sequenceProgress]?.positivePolarity ? "N → S" : "S → N"}. Press E to reverse polarity when needed.`;
     this.#tutorial.instruction.textContent = complete
       ? `${this.#level.title} complete. The pin-locks are released; choose another level or replay this one.`
       : !ready
         ? "Energize the primary coil with Q and keep the containment field stable."
         : !aligned
           ? "Hold A then D (or press and hold each plunger) until both alignment lamps turn green. Wait for the moving ballast to clear."
-          : `Alignment is locked in. Enter the ${this.#level.sequence.length}-pulse code shown below. Next: ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}. Press E to reverse polarity when needed.`;
+          : `Alignment is locked in. ${instruction}`;
 
     this.#tutorial.steps.forEach((step, index) => {
       step.dataset.state = index < currentStep ? "complete" : index === currentStep && !complete ? "current" : "pending";
@@ -761,7 +889,7 @@ export class Game {
         ? ready ? "READY" : "WAIT"
         : index === 1
           ? `${alignedCount} / 2`
-          : `${this.#sequenceProgress} / ${this.#level.sequence.length}`;
+          : `${this.#sequenceProgress} / ${this.#sequenceLength()}`;
     });
   }
 
@@ -818,17 +946,23 @@ export class Game {
       ? `${(pulsePhase / this.#pulseInterval) * 100}%`
       : "0%";
 
-    hud.lockProgress.textContent = `${String(this.#sequenceProgress).padStart(2, "0")} / ${String(this.#level.sequence.length).padStart(2, "0")}`;
+    hud.lockProgress.textContent = `${String(this.#sequenceProgress).padStart(2, "0")} / ${String(this.#sequenceLength()).padStart(2, "0")}`;
     const alignedCount = Number(this.#alignedPlungers.left) + Number(this.#alignedPlungers.right);
     hud.lockMeta.textContent = this.#locksUnlocked
       ? "Pin locks released"
       : !this.#arePlungersAligned()
         ? `Align ${alignedCount} / 2 plungers`
-        : this.#blockedPlungers.left || this.#blockedPlungers.right
+        : this.#level.splitSequences
+          ? `L ${this.#laneProgress.left}/${this.#level.splitSequences.left.length} · R ${this.#laneProgress.right}/${this.#level.splitSequences.right.length}`
+          : this.#blockedPlungers.left || this.#blockedPlungers.right
           ? "Ballast obstructed"
           : `${this.#sequenceProgress} accepted`;
-    hud.lockSteps.forEach((step, index) => {
-      step.dataset.complete = String(this.#locksUnlocked || index < this.#sequenceProgress);
+    hud.lockSteps.forEach((step) => {
+      const lane = step.dataset.lane;
+      const progress = lane ? this.#laneProgress[lane] : this.#sequenceProgress;
+      step.dataset.complete = String(
+        this.#locksUnlocked || Number(step.dataset.sequenceIndex) < progress,
+      );
     });
 
     hud.score.textContent = String(this.#score).padStart(6, "0");
@@ -849,7 +983,7 @@ export class Game {
       hud.stageName.textContent = this.#blockedPlungers.left || this.#blockedPlungers.right
         ? "Clear ballast"
         : this.#sequenceProgress
-          ? `Pulse ${this.#sequenceProgress + 1} of ${this.#level.sequence.length}`
+          ? `Pulse ${this.#sequenceProgress + 1} of ${this.#sequenceLength()}`
           : "Pin-lock sequence";
     }
   }
@@ -1147,10 +1281,15 @@ export class Game {
     const leftActive = this.#isSystemReady() && this.#plungerStroke.left > 0.05;
     const rightActive = this.#isSystemReady() && this.#plungerStroke.right > 0.05;
     const fieldActive = leftActive || rightActive;
+    const openedSplitTargets = this.#level.splitSequences
+      ? Number(this.#isLaneUnlocked("left")) + Number(this.#isLaneUnlocked("right"))
+      : 0;
     const fieldLabel = collisionSide
       ? `BALLAST: ${collisionSide} BLOCK`
       : this.#locksUnlocked
         ? "PIN LOCKS: RELEASED"
+        : this.#level.splitSequences
+          ? `TARGETS OPEN: ${openedSplitTargets} / 2`
         : fieldActive
           ? leftActive && rightActive
             ? "FIELD: BOTH ACTIVE"
@@ -1175,7 +1314,7 @@ export class Game {
     context.fillText("MAGNETIC CONTAINMENT ARRAY", 343, 112);
     context.fillStyle = collisionSide
       ? "#f0b45f"
-      : this.#locksUnlocked || fieldActive
+      : this.#locksUnlocked || fieldActive || openedSplitTargets > 0
         ? "#8af4e6"
         : this.#isSystemReady()
           ? "#9bc7a9"
@@ -1263,8 +1402,10 @@ export class Game {
     this.#drawPlunger(context, rightPlunger, false);
     this.#drawBallast(context, this.#ballasts.left, this.#blockedPlungers.left);
     this.#drawBallast(context, this.#ballasts.right, this.#blockedPlungers.right);
-    const leftLockReleased = leftActive || this.#locksUnlocked;
-    const rightLockReleased = rightActive || this.#locksUnlocked;
+    const leftLaneUnlocked = this.#isLaneUnlocked("left");
+    const rightLaneUnlocked = this.#isLaneUnlocked("right");
+    const leftLockReleased = leftActive || leftLaneUnlocked;
+    const rightLockReleased = rightActive || rightLaneUnlocked;
     this.#drawPinLock(context, leftPlunger, leftLockReleased);
     this.#drawPinLock(context, rightPlunger, rightLockReleased);
 
@@ -1326,8 +1467,18 @@ export class Game {
     context.fillStyle = "#819088";
     context.font = "10px Consolas, monospace";
     context.textAlign = "center";
-    context.fillText(leftLockReleased ? "PIN FREE" : "PIN LOCK", 350, 337);
-    context.fillText(rightLockReleased ? "PIN FREE" : "PIN LOCK", 610, 337);
+    context.fillStyle = this.#level.splitSequences && leftLaneUnlocked ? "#70d5b6" : "#819088";
+    context.fillText(
+      this.#level.splitSequences ? leftLaneUnlocked ? "LEFT OPEN" : "LEFT TARGET" : leftLockReleased ? "PIN FREE" : "PIN LOCK",
+      350,
+      337,
+    );
+    context.fillStyle = this.#level.splitSequences && rightLaneUnlocked ? "#70d5b6" : "#819088";
+    context.fillText(
+      this.#level.splitSequences ? rightLaneUnlocked ? "RIGHT OPEN" : "RIGHT TARGET" : rightLockReleased ? "PIN FREE" : "PIN LOCK",
+      610,
+      337,
+    );
     context.textAlign = "left";
 
     if (fieldActive) {

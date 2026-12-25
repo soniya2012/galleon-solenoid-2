@@ -81,7 +81,7 @@ if (
   !(sequenceControls.panel instanceof HTMLElement)
   || !(sequenceControls.status instanceof HTMLElement)
   || !(sequenceControls.reset instanceof HTMLButtonElement)
-  || !(sequenceControls.list instanceof HTMLOListElement)
+  || !(sequenceControls.list instanceof HTMLElement)
   || !(sequenceControls.mark instanceof HTMLElement)
 ) {
   throw new Error("Galleon Solenoid requires all pin-lock sequence controls.");
@@ -96,7 +96,7 @@ if (
   || tutorialControls.steps.length !== 3
   || tutorialControls.steps.some((step) => !(step instanceof HTMLElement) || !step.querySelector(".tutorial-step-state"))
 ) {
-  throw new Error("Galleon Solenoid requires all Level 1 tutorial elements.");
+  throw new Error("Galleon Solenoid requires all mission tutorial elements.");
 }
 
 if (

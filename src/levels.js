@@ -15,13 +15,17 @@ export const LEVELS = [
     id: 2,
     title: "Cross-current",
     subtitle: "Midship foundry",
-    description: "Reverse polarity twice through a four-pulse code as the ballast shifts faster.",
-    sequence: [
-      { side: "left", positivePolarity: true },
-      { side: "right", positivePolarity: false },
-      { side: "right", positivePolarity: true },
-      { side: "left", positivePolarity: false },
-    ],
+    description: "Open two independent pin-lock targets by solving a two-pulse code in each shifting lane.",
+    splitSequences: {
+      left: [
+        { side: "left", positivePolarity: true },
+        { side: "left", positivePolarity: false },
+      ],
+      right: [
+        { side: "right", positivePolarity: false },
+        { side: "right", positivePolarity: true },
+      ],
+    },
     ballastSpeed: 1.25,
   },
   {

@@ -1015,6 +1015,64 @@ canvas {
   list-style: none;
 }
 
+.lock-sequence-host {
+  min-width: 0;
+}
+
+.split-locks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.split-lane {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #3a4b4b;
+  border-radius: 6px;
+  background: rgb(9 18 21 / 55%);
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.split-lane[data-unlocked="true"] {
+  border-color: #5d987e;
+  background: rgb(31 67 54 / 28%);
+}
+
+.split-lane-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.split-lane-heading h3 {
+  overflow: hidden;
+  margin: 0;
+  color: #d4ded6;
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.split-lane-status {
+  flex: 0 0 auto;
+  color: #81958d;
+  font: 8px "Consolas", monospace;
+  white-space: nowrap;
+}
+
+.split-lane[data-unlocked="true"] .split-lane-status {
+  color: #80ddc5;
+}
+
+.split-lane .lock-sequence {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
 .sequence-step {
   min-width: 0;
   display: grid;
@@ -1186,9 +1244,19 @@ canvas {
     gap: 12px;
   }
 
-  .lock-sequence {
+  .lock-sequence-host {
     grid-column: 1 / -1;
     grid-row: 2;
+  }
+
+  .lock-reset {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: end;
+  }
+
+  .split-locks {
+    grid-template-columns: 1fr;
   }
 
   .game-footer span:last-child {
