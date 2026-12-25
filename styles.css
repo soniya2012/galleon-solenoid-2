@@ -66,9 +66,12 @@ h1 span {
 }
 
 .controls-hint {
+  display: grid;
+  gap: 5px;
   margin: 0 0 3px;
   color: #a6b5bd;
   font-size: 12px;
+  text-align: right;
 }
 
 kbd {
@@ -96,6 +99,7 @@ canvas {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
+  touch-action: none;
 }
 
 .game-status {
@@ -260,6 +264,7 @@ canvas {
 
   .controls-hint {
     font-size: 11px;
+    text-align: left;
   }
 
   .station-bank {

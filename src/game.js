@@ -2,15 +2,30 @@ const WORLD_WIDTH = 960;
 const WORLD_HEIGHT = 540;
 const MAX_DELTA = 1 / 30;
 const CONTROLS = new Set(["power", "polarity", "containment"]);
+const CONTROL_KEYS = new Map([
+  ["q", "power"],
+  ["e", "polarity"],
+  ["f", "containment"],
+]);
+const PLUNGER_KEYS = new Map([
+  ["a", "left"],
+  ["arrowleft", "left"],
+  ["d", "right"],
+  ["arrowright", "right"],
+]);
 
 export class Game {
   #canvas;
   #context;
   #status;
   #buttons = new Map();
+  #keys = new Set();
   #coilPowered = false;
   #positivePolarity = true;
   #containmentEnabled = true;
+  #plungerStroke = { left: 0, right: 0 };
+  #pointerPlunger = null;
+  #pointerId = null;
   #lastTime = 0;
   #elapsed = 0;
   #frame = 0;
@@ -50,6 +65,14 @@ export class Game {
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
     this.#resizeObserver.observe(canvas);
     window.addEventListener("keydown", this.#onKeyDown);
+    window.addEventListener("keyup", this.#onKeyUp);
+    window.addEventListener("blur", this.#clearInput);
+    canvas.addEventListener("pointerdown", this.#onPointerDown);
+    canvas.addEventListener("pointerup", this.#onPointerUp);
+    canvas.addEventListener("pointercancel", this.#onPointerUp);
+    canvas.addEventListener("lostpointercapture", this.#onPointerUp);
+    canvas.addEventListener("pointermove", this.#onPointerMove);
+    canvas.addEventListener("pointerleave", this.#onPointerLeave);
     document.addEventListener("visibilitychange", this.#onVisibilityChange);
     this.#resize();
   }
@@ -62,9 +85,51 @@ export class Game {
     const delta = this.#lastTime === 0 ? 0 : Math.min((time - this.#lastTime) / 1000, MAX_DELTA);
     this.#lastTime = time;
     this.#elapsed += delta;
+    this.#update(delta);
     this.#render();
     this.#frame = requestAnimationFrame(this.#loop);
   };
+
+  #update(delta) {
+    const canMove = this.#coilPowered && this.#containmentEnabled;
+    const leftHeld = this.#keys.has("a") || this.#keys.has("arrowleft") || this.#pointerPlunger === "left";
+    const rightHeld = this.#keys.has("d") || this.#keys.has("arrowright") || this.#pointerPlunger === "right";
+    const response = 1 - Math.exp(-delta * 12);
+    const leftTarget = canMove && leftHeld ? 1 : 0;
+    const rightTarget = canMove && rightHeld ? 1 : 0;
+    this.#plungerStroke.left += (leftTarget - this.#plungerStroke.left) * response;
+    this.#plungerStroke.right += (rightTarget - this.#plungerStroke.right) * response;
+  }
+
+  #isSystemReady() {
+    return this.#coilPowered && this.#containmentEnabled;
+  }
+
+  #isPlungerHeld(side) {
+    if (side === "left") {
+      return this.#keys.has("a") || this.#keys.has("arrowleft") || this.#pointerPlunger === "left";
+    }
+    return this.#keys.has("d") || this.#keys.has("arrowright") || this.#pointerPlunger === "right";
+  }
+
+  #plungerAt(event) {
+    const bounds = this.#canvas.getBoundingClientRect();
+    const x = ((event.clientX - bounds.left) / bounds.width) * WORLD_WIDTH;
+    const y = ((event.clientY - bounds.top) / bounds.height) * WORLD_HEIGHT;
+    if (y < 188 || y > 294) return null;
+    if (x >= 250 && x <= 450) return "left";
+    if (x >= 510 && x <= 710) return "right";
+    return null;
+  }
+
+  #announcePlunger(side, moving) {
+    const label = side === "left" ? "Left" : "Right";
+    this.#status.textContent = moving
+      ? this.#isSystemReady()
+        ? `${label} plunger moving`
+        : "Enable coil power and containment first"
+      : `${label} plunger returning to home`;
+  }
 
   #activateControl(control) {
     switch (control) {
@@ -317,7 +382,20 @@ export class Game {
   }
 
   #drawReadout(context) {
-    const fieldActive = this.#coilPowered && this.#containmentEnabled;
+    const leftActive = this.#isSystemReady() && this.#plungerStroke.left > 0.05;
+    const rightActive = this.#isSystemReady() && this.#plungerStroke.right > 0.05;
+    const fieldActive = leftActive || rightActive;
+    const fieldLabel = fieldActive
+      ? leftActive && rightActive
+        ? "FIELD: BOTH ACTIVE"
+        : leftActive
+          ? "FIELD: LEFT ACTIVE"
+          : "FIELD: RIGHT ACTIVE"
+      : this.#isSystemReady()
+        ? "FIELD: ARMED"
+        : this.#coilPowered
+          ? "FIELD: UNCONTAINED"
+          : "FIELD: STANDBY";
     context.fillStyle = "#111b20";
     context.fillRect(320, 86, 320, 67);
     context.strokeStyle = "#596963";
@@ -329,13 +407,15 @@ export class Game {
     context.font = "12px Consolas, monospace";
     context.textAlign = "left";
     context.fillText("MAGNETIC CONTAINMENT ARRAY", 343, 112);
-    context.fillStyle = fieldActive ? "#8af4e6" : this.#coilPowered ? "#f0b45f" : "#77928c";
+    context.fillStyle = fieldActive
+      ? "#8af4e6"
+      : this.#isSystemReady()
+        ? "#9bc7a9"
+        : this.#coilPowered
+          ? "#f0b45f"
+          : "#77928c";
     context.font = "bold 20px Consolas, monospace";
-    context.fillText(
-      fieldActive ? "FIELD: ACTIVE" : this.#coilPowered ? "FIELD: UNCONTAINED" : "FIELD: STANDBY",
-      343,
-      135,
-    );
+    context.fillText(fieldLabel, 343, 135);
     context.textAlign = "right";
     context.fillStyle = "#c4a261";
     context.font = "13px Consolas, monospace";
@@ -344,7 +424,10 @@ export class Game {
   }
 
   #drawMagnet(context) {
-    const fieldActive = this.#coilPowered && this.#containmentEnabled;
+    const systemReady = this.#isSystemReady();
+    const leftActive = systemReady && this.#plungerStroke.left > 0.05;
+    const rightActive = systemReady && this.#plungerStroke.right > 0.05;
+    const fieldActive = leftActive || rightActive;
     const glow = fieldActive ? "#4fe7e2" : "#568083";
     const pulse = 0.65 + (Math.sin(this.#elapsed * 3) + 1) * 0.12;
 
@@ -382,16 +465,15 @@ export class Game {
       context.fillStyle = "#68746d";
     }
 
-    const stroke = fieldActive ? 18 : 0;
-    const leftPlunger = 331 + stroke;
-    const rightPlunger = 629 - stroke;
-    this.#drawSolenoidUnit(context, 350, casing, glow, fieldActive);
-    this.#drawSolenoidUnit(context, 610, casing, glow, fieldActive);
+    const leftPlunger = 331 + this.#plungerStroke.left * 18;
+    const rightPlunger = 629 - this.#plungerStroke.right * 18;
+    this.#drawSolenoidUnit(context, 350, casing, glow, leftActive);
+    this.#drawSolenoidUnit(context, 610, casing, glow, rightActive);
 
     this.#drawPlunger(context, leftPlunger, true);
     this.#drawPlunger(context, rightPlunger, false);
-    this.#drawPinLock(context, leftPlunger, fieldActive);
-    this.#drawPinLock(context, rightPlunger, fieldActive);
+    this.#drawPinLock(context, leftPlunger, leftActive);
+    this.#drawPinLock(context, rightPlunger, rightActive);
 
     context.strokeStyle = "#9ba49a";
     context.lineWidth = 9;
@@ -451,25 +533,31 @@ export class Game {
     context.fillStyle = "#819088";
     context.font = "10px Consolas, monospace";
     context.textAlign = "center";
-    context.fillText(fieldActive ? "PIN LOCKS / RELEASED" : "PIN LOCKS / ENGAGED", 480, 337);
+    context.fillText(leftActive ? "PIN FREE" : "PIN LOCK", 350, 337);
+    context.fillText(rightActive ? "PIN FREE" : "PIN LOCK", 610, 337);
     context.textAlign = "left";
 
     if (fieldActive) {
-      for (let spark = 0; spark < 16; spark += 1) {
-        const angle = this.#elapsed * (0.9 + spark * 0.03) + spark * 0.9;
-        const radiusX = 150 + (spark % 3) * 18;
-        const radiusY = 35 + (spark % 4) * 10;
-        const x = 480 + Math.cos(angle) * radiusX;
-        const y = 249 + Math.sin(angle) * radiusY;
-        context.fillStyle = spark % 2 ? "#b3fff0" : "#53dcd5";
-        context.shadowColor = "#56e9df";
-        context.shadowBlur = 12;
-        context.beginPath();
-        context.arc(x, y, 2 + spark % 2, 0, Math.PI * 2);
-        context.fill();
+      for (const [side, centerX] of [["left", 350], ["right", 610]]) {
+        if (!this.#isPlungerActive(side)) continue;
+        for (let spark = 0; spark < 8; spark += 1) {
+          const angle = this.#elapsed * (0.9 + spark * 0.03) + spark * 0.9;
+          const x = centerX + Math.cos(angle) * (51 + (spark % 3) * 11);
+          const y = 242 + Math.sin(angle) * (24 + (spark % 4) * 8);
+          context.fillStyle = spark % 2 ? "#b3fff0" : "#53dcd5";
+          context.shadowColor = "#56e9df";
+          context.shadowBlur = 12;
+          context.beginPath();
+          context.arc(x, y, 2 + spark % 2, 0, Math.PI * 2);
+          context.fill();
+        }
       }
       context.shadowBlur = 0;
     }
+  }
+
+  #isPlungerActive(side) {
+    return this.#isSystemReady() && this.#plungerStroke[side] > 0.05;
   }
 
   #drawSolenoidUnit(context, centerX, casing, glow, fieldActive) {
@@ -528,7 +616,7 @@ export class Game {
     context.fillStyle = "#d0b47f";
     context.font = "bold 9px Consolas, monospace";
     context.textAlign = "center";
-    context.fillText(centerX < 480 ? "A / PULL" : "B / PULL", centerX, 188);
+    context.fillText(centerX < 480 ? "LEFT / A" : "RIGHT / D", centerX, 188);
     context.textAlign = "left";
   }
 
@@ -665,27 +753,81 @@ export class Game {
   }
 
   #onKeyDown = (event) => {
-    if (event.repeat) return;
     const key = event.key.toLowerCase();
-    const control = new Map([
-      ["q", "power"],
-      ["e", "polarity"],
-      ["f", "containment"],
-    ]).get(key);
+    const side = PLUNGER_KEYS.get(key);
+    if (side) {
+      event.preventDefault();
+      if (!this.#keys.has(key)) {
+        this.#keys.add(key);
+        this.#announcePlunger(side, true);
+      }
+      return;
+    }
+    if (event.repeat) return;
+    const control = CONTROL_KEYS.get(key);
     if (!control) return;
     event.preventDefault();
     this.#activateControl(control);
+  };
+
+  #onKeyUp = (event) => {
+    const key = event.key.toLowerCase();
+    if (!this.#keys.delete(key)) return;
+    const side = PLUNGER_KEYS.get(key);
+    if (side && !this.#isPlungerHeld(side)) this.#announcePlunger(side, false);
+  };
+
+  #onPointerDown = (event) => {
+    if (event.button !== 0) return;
+    const side = this.#plungerAt(event);
+    if (!side) return;
+    event.preventDefault();
+    this.#pointerId = event.pointerId;
+    this.#pointerPlunger = side;
+    this.#canvas.setPointerCapture(event.pointerId);
+    this.#announcePlunger(side, true);
+  };
+
+  #onPointerUp = (event) => {
+    if (event.pointerId !== this.#pointerId) return;
+    const side = this.#pointerPlunger;
+    this.#pointerId = null;
+    this.#pointerPlunger = null;
+    if (this.#canvas.hasPointerCapture(event.pointerId)) {
+      this.#canvas.releasePointerCapture(event.pointerId);
+    }
+    if (side && !this.#isPlungerHeld(side)) this.#announcePlunger(side, false);
+  };
+
+  #onPointerMove = (event) => {
+    if (this.#pointerId !== null) return;
+    this.#canvas.style.cursor = this.#plungerAt(event) ? "pointer" : "default";
+  };
+
+  #onPointerLeave = () => {
+    if (this.#pointerId === null) this.#canvas.style.cursor = "default";
+  };
+
+  #clearInput = () => {
+    this.#keys.clear();
+    this.#pointerPlunger = null;
+    if (this.#pointerId !== null && this.#canvas.hasPointerCapture(this.#pointerId)) {
+      this.#canvas.releasePointerCapture(this.#pointerId);
+    }
+    this.#pointerId = null;
+    this.#canvas.style.cursor = "default";
   };
 
   #onVisibilityChange = () => {
     if (document.hidden) {
       cancelAnimationFrame(this.#frame);
       this.#lastTime = 0;
+      this.#clearInput();
       this.#status.textContent = "Systems paused";
     } else {
       this.#status.textContent = this.#coilPowered
         ? this.#containmentEnabled
-          ? "Primary coil energized"
+          ? "Solenoid systems ready"
           : "Containment field offline"
         : "Systems on standby";
       this.#frame = requestAnimationFrame(this.#loop);
