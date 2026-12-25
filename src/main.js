@@ -11,6 +11,12 @@ const pulseControls = {
   panel: document.querySelector("#pulse-panel"),
   status: document.querySelector("#pulse-status"),
 };
+const sequenceControls = {
+  panel: document.querySelector("#lock-console"),
+  status: document.querySelector("#lock-status"),
+  reset: document.querySelector("#lock-reset"),
+  steps: Array.from(document.querySelectorAll(".sequence-step")),
+};
 
 if (!(canvas instanceof HTMLCanvasElement) || !(status instanceof HTMLElement)) {
   throw new Error("Galleon Solenoid requires its game canvas and status element.");
@@ -31,5 +37,15 @@ if (
   throw new Error("Galleon Solenoid requires all magnetic pulse controls.");
 }
 
-const game = new Game(canvas, status, buttons, pulseControls);
+if (
+  !(sequenceControls.panel instanceof HTMLElement)
+  || !(sequenceControls.status instanceof HTMLElement)
+  || !(sequenceControls.reset instanceof HTMLButtonElement)
+  || sequenceControls.steps.length !== 3
+  || sequenceControls.steps.some((step) => !(step instanceof HTMLElement))
+) {
+  throw new Error("Galleon Solenoid requires all pin-lock sequence controls.");
+}
+
+const game = new Game(canvas, status, buttons, pulseControls, sequenceControls);
 game.start();

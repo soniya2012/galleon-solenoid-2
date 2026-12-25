@@ -75,6 +75,33 @@
           <kbd>P</kbd>
         </button>
       </section>
+      <section class="lock-console" id="lock-console" aria-label="Pin-lock release sequence" data-unlocked="false">
+        <div class="lock-overview">
+          <span class="lock-mark" aria-hidden="true">03</span>
+          <div>
+            <p class="lock-title">Pin-lock release</p>
+            <p class="lock-status" id="lock-status" aria-live="polite">Enter the three-pulse pattern</p>
+          </div>
+        </div>
+        <ol class="lock-sequence" aria-label="Required sequence: left north-to-south, right south-to-north, left north-to-south">
+          <li class="sequence-step" data-state="current">
+            <span class="sequence-index">01</span>
+            <span class="sequence-side">LEFT</span>
+            <span class="sequence-polarity">N → S</span>
+          </li>
+          <li class="sequence-step" data-state="pending">
+            <span class="sequence-index">02</span>
+            <span class="sequence-side">RIGHT</span>
+            <span class="sequence-polarity">S → N</span>
+          </li>
+          <li class="sequence-step" data-state="pending">
+            <span class="sequence-index">03</span>
+            <span class="sequence-side">LEFT</span>
+            <span class="sequence-polarity">N → S</span>
+          </li>
+        </ol>
+        <button class="lock-reset" id="lock-reset" type="button" disabled>Reset locks</button>
+      </section>
       <footer class="game-footer">
         <span>LAB 04 / DEEP CORE</span>
         <span>MAGNETIC CONTAINMENT ARRAY</span>

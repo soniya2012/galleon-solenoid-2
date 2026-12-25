@@ -14,6 +14,11 @@ const PLUNGER_KEYS = new Map([
   ["d", "right"],
   ["arrowright", "right"],
 ]);
+const LOCK_SEQUENCE = [
+  { side: "left", positivePolarity: true },
+  { side: "right", positivePolarity: false },
+  { side: "left", positivePolarity: true },
+];
 
 export class Game {
   #canvas;
@@ -37,12 +42,18 @@ export class Game {
   #pulseIntervalOutput;
   #pulseStatus;
   #pulsePanel;
+  #sequencePanel;
+  #sequenceStatus;
+  #sequenceReset;
+  #sequenceSteps;
+  #sequenceProgress = 0;
+  #locksUnlocked = false;
   #lastTime = 0;
   #elapsed = 0;
   #frame = 0;
   #resizeObserver;
 
-  constructor(canvas, status, buttons, pulseControls) {
+  constructor(canvas, status, buttons, pulseControls, sequenceControls) {
     this.#canvas = canvas;
     this.#context = canvas.getContext("2d");
     this.#status = status;
@@ -74,6 +85,22 @@ export class Game {
       throw new Error("The magnetic pulse interval must be a valid positive value.");
     }
 
+    const { panel: sequencePanel, reset, status: sequenceStatus, steps } = sequenceControls;
+    if (
+      !(sequencePanel instanceof HTMLElement)
+      || !(reset instanceof HTMLButtonElement)
+      || !(sequenceStatus instanceof HTMLElement)
+      || steps.length !== LOCK_SEQUENCE.length
+      || steps.some((step) => !(step instanceof HTMLElement))
+    ) {
+      throw new Error("The pin-lock sequence is missing a required control.");
+    }
+    this.#sequencePanel = sequencePanel;
+    this.#sequenceReset = reset;
+    this.#sequenceStatus = sequenceStatus;
+    this.#sequenceSteps = steps;
+    reset.addEventListener("click", this.#resetLockSequence);
+
     for (const button of buttons) {
       const control = button.dataset.control;
       if (!CONTROLS.has(control)) {
@@ -97,6 +124,7 @@ export class Game {
 
     this.#syncControls();
     this.#syncPulseUI();
+    this.#syncSequenceUI();
     button.addEventListener("click", () => this.#togglePulse());
     interval.addEventListener("input", this.#onPulseIntervalInput);
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
@@ -174,6 +202,67 @@ export class Game {
         : "Enable coil power and containment first"
       : `${label} plunger returning to home`;
   }
+
+  #recordSequencePulse(side) {
+    if (!this.#isSystemReady() || this.#locksUnlocked) return;
+
+    const expected = LOCK_SEQUENCE[this.#sequenceProgress];
+    if (expected.side !== side || expected.positivePolarity !== this.#positivePolarity) {
+      const first = LOCK_SEQUENCE[0];
+      this.#sequenceProgress = side === first.side && this.#positivePolarity === first.positivePolarity ? 1 : 0;
+      this.#syncSequenceUI(
+        this.#sequenceProgress
+          ? "Incorrect pulse · sequence restarted at step 1"
+          : "Incorrect pulse · start with LEFT / N → S",
+      );
+      this.#status.textContent = "Incorrect pulse pattern";
+      return;
+    }
+
+    this.#sequenceProgress += 1;
+    if (this.#sequenceProgress === LOCK_SEQUENCE.length) {
+      this.#locksUnlocked = true;
+      this.#syncSequenceUI();
+      this.#status.textContent = "Sequence complete · pin locks released";
+      return;
+    }
+
+    const next = LOCK_SEQUENCE[this.#sequenceProgress];
+    this.#syncSequenceUI(
+      `Step ${this.#sequenceProgress} of 3 accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`,
+    );
+    this.#status.textContent = `Pulse ${this.#sequenceProgress} of 3 accepted`;
+  }
+
+  #syncSequenceUI(message) {
+    this.#sequencePanel.dataset.unlocked = String(this.#locksUnlocked);
+    this.#sequenceReset.disabled = this.#sequenceProgress === 0 && !this.#locksUnlocked;
+    this.#sequenceSteps.forEach((step, index) => {
+      step.dataset.state = this.#locksUnlocked || index < this.#sequenceProgress
+        ? "complete"
+        : index === this.#sequenceProgress
+          ? "current"
+          : "pending";
+    });
+
+    if (this.#locksUnlocked) {
+      this.#sequenceStatus.textContent = "Sequence complete · pin locks released";
+    } else if (message) {
+      this.#sequenceStatus.textContent = message;
+    } else if (this.#sequenceProgress === 0) {
+      this.#sequenceStatus.textContent = "Awaiting step 1 · LEFT / N → S";
+    } else {
+      const next = LOCK_SEQUENCE[this.#sequenceProgress];
+      this.#sequenceStatus.textContent = `Step ${this.#sequenceProgress} of 3 accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`;
+    }
+  }
+
+  #resetLockSequence = () => {
+    this.#sequenceProgress = 0;
+    this.#locksUnlocked = false;
+    this.#syncSequenceUI("Sequence reset · start with LEFT / N → S");
+    this.#status.textContent = "Pin locks re-engaged";
+  };
 
   #togglePulse() {
     if (!this.#pulseEnabled && !this.#isSystemReady()) {
@@ -875,6 +964,7 @@ export class Game {
       if (!this.#keys.has(key)) {
         this.#keys.add(key);
         this.#announcePlunger(side, true);
+        this.#recordSequencePulse(side);
       }
       return;
     }
@@ -901,6 +991,7 @@ export class Game {
     this.#pointerPlunger = side;
     this.#canvas.setPointerCapture(event.pointerId);
     this.#announcePlunger(side, true);
+    this.#recordSequencePulse(side);
   };
 
   #onPointerUp = (event) => {
