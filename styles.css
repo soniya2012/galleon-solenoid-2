@@ -86,6 +86,110 @@ kbd {
   font: 11px "Consolas", monospace;
 }
 
+.game-hud {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 9px;
+  border: 1px solid #334349;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #17262b, #101a1f);
+  box-shadow: 0 12px 35px rgb(0 0 0 / 18%);
+}
+
+.hud-card {
+  min-width: 0;
+  min-height: 78px;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 4px;
+  padding: 8px 11px;
+  border-right: 1px solid rgb(143 165 157 / 13%);
+}
+
+.hud-card:last-child {
+  border-right: 0;
+}
+
+.hud-label,
+.hud-meta {
+  overflow: hidden;
+  color: #81958d;
+  font: 9px "Consolas", monospace;
+  letter-spacing: 0.1em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.hud-value {
+  overflow: hidden;
+  color: #e4ebe4;
+  font: 700 18px "Consolas", monospace;
+  letter-spacing: 0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud-pulse .hud-value,
+.hud-locks .hud-value,
+#hud-score {
+  color: #8bdcc7;
+}
+
+.hud-timer {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-meter,
+.hud-lock-meter {
+  height: 4px;
+  display: flex;
+  gap: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #0b1418;
+}
+
+.hud-meter span {
+  width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #4fae9d, #b6f2d8);
+  box-shadow: 0 0 8px rgb(116 216 194 / 45%);
+  transition: width 90ms linear;
+}
+
+.hud-lock-step {
+  flex: 1;
+  border-radius: inherit;
+  background: #334247;
+  transition: background-color 160ms ease;
+}
+
+.hud-lock-step[data-complete="true"] {
+  background: #70d5b6;
+  box-shadow: 0 0 8px rgb(112 213 182 / 35%);
+}
+
+.hud-stage-value {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.hud-stage-value span:first-child {
+  color: #d8ad70;
+}
+
+.hud-stage-value span:last-child {
+  overflow: hidden;
+  font: 700 11px "Segoe UI", sans-serif;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+}
+
 .game-frame {
   position: relative;
   overflow: hidden;
@@ -547,6 +651,23 @@ canvas {
   .controls-hint {
     font-size: 11px;
     text-align: left;
+  }
+
+  .game-hud {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 7px;
+  }
+
+  .hud-card {
+    min-height: 72px;
+    padding: 7px 8px;
+    border-right: 0;
+    border-bottom: 1px solid rgb(143 165 157 / 13%);
+  }
+
+  .hud-stage {
+    grid-column: 1 / -1;
   }
 
   .station-bank {

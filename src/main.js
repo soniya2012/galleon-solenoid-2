@@ -17,6 +17,19 @@ const sequenceControls = {
   reset: document.querySelector("#lock-reset"),
   steps: Array.from(document.querySelectorAll(".sequence-step")),
 };
+const hudControls = {
+  pulseValue: document.querySelector("#hud-pulse-value"),
+  pulseMeta: document.querySelector("#hud-pulse-meta"),
+  pulseMeter: document.querySelector("#hud-pulse-meter"),
+  lockProgress: document.querySelector("#hud-lock-progress"),
+  lockMeta: document.querySelector("#hud-lock-meta"),
+  lockSteps: Array.from(document.querySelectorAll(".hud-lock-step")),
+  score: document.querySelector("#hud-score"),
+  timer: document.querySelector("#hud-timer"),
+  timerState: document.querySelector("#hud-timer-state"),
+  stageNumber: document.querySelector("#hud-stage-number"),
+  stageName: document.querySelector("#hud-stage-name"),
+};
 
 if (!(canvas instanceof HTMLCanvasElement) || !(status instanceof HTMLElement)) {
   throw new Error("Galleon Solenoid requires its game canvas and status element.");
@@ -47,5 +60,22 @@ if (
   throw new Error("Galleon Solenoid requires all pin-lock sequence controls.");
 }
 
-const game = new Game(canvas, status, buttons, pulseControls, sequenceControls);
+if (
+  !(hudControls.pulseValue instanceof HTMLElement)
+  || !(hudControls.pulseMeta instanceof HTMLElement)
+  || !(hudControls.pulseMeter instanceof HTMLElement)
+  || !(hudControls.lockProgress instanceof HTMLElement)
+  || !(hudControls.lockMeta instanceof HTMLElement)
+  || hudControls.lockSteps.length !== 3
+  || hudControls.lockSteps.some((step) => !(step instanceof HTMLElement))
+  || !(hudControls.score instanceof HTMLElement)
+  || !(hudControls.timer instanceof HTMLElement)
+  || !(hudControls.timerState instanceof HTMLElement)
+  || !(hudControls.stageNumber instanceof HTMLElement)
+  || !(hudControls.stageName instanceof HTMLElement)
+) {
+  throw new Error("Galleon Solenoid requires all mission HUD elements.");
+}
+
+const game = new Game(canvas, status, buttons, pulseControls, sequenceControls, hudControls);
 game.start();

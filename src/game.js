@@ -54,12 +54,16 @@ export class Game {
   #sequenceSteps;
   #sequenceProgress = 0;
   #locksUnlocked = false;
+  #hud;
+  #score = 0;
+  #runTime = 0;
+  #hudAccumulator = 0;
   #lastTime = 0;
   #elapsed = 0;
   #frame = 0;
   #resizeObserver;
 
-  constructor(canvas, status, buttons, pulseControls, sequenceControls) {
+  constructor(canvas, status, buttons, pulseControls, sequenceControls, hudControls) {
     this.#canvas = canvas;
     this.#context = canvas.getContext("2d");
     this.#status = status;
@@ -107,6 +111,24 @@ export class Game {
     this.#sequenceSteps = steps;
     reset.addEventListener("click", this.#resetLockSequence);
 
+    if (
+      !(hudControls.pulseValue instanceof HTMLElement)
+      || !(hudControls.pulseMeta instanceof HTMLElement)
+      || !(hudControls.pulseMeter instanceof HTMLElement)
+      || !(hudControls.lockProgress instanceof HTMLElement)
+      || !(hudControls.lockMeta instanceof HTMLElement)
+      || hudControls.lockSteps.length !== LOCK_SEQUENCE.length
+      || hudControls.lockSteps.some((step) => !(step instanceof HTMLElement))
+      || !(hudControls.score instanceof HTMLElement)
+      || !(hudControls.timer instanceof HTMLElement)
+      || !(hudControls.timerState instanceof HTMLElement)
+      || !(hudControls.stageNumber instanceof HTMLElement)
+      || !(hudControls.stageName instanceof HTMLElement)
+    ) {
+      throw new Error("The mission HUD is missing a required element.");
+    }
+    this.#hud = hudControls;
+
     for (const button of buttons) {
       const control = button.dataset.control;
       if (!CONTROLS.has(control)) {
@@ -131,6 +153,7 @@ export class Game {
     this.#syncControls();
     this.#syncPulseUI();
     this.#syncSequenceUI();
+    this.#syncHud();
     button.addEventListener("click", () => this.#togglePulse());
     interval.addEventListener("input", this.#onPulseIntervalInput);
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
@@ -163,6 +186,12 @@ export class Game {
 
   #update(delta) {
     const canMove = this.#coilPowered && this.#containmentEnabled;
+    if (!this.#locksUnlocked) this.#runTime += delta;
+    this.#hudAccumulator += delta;
+    if (this.#hudAccumulator >= 0.1) {
+      this.#hudAccumulator %= 0.1;
+      this.#syncHud();
+    }
     this.#ballasts.left.x = 350 + Math.sin(this.#elapsed * 1.05) * 60;
     this.#ballasts.left.y = 211 + Math.sin(this.#elapsed * 0.75) * 5;
     this.#ballasts.right.x = 610 + Math.sin(this.#elapsed * 1.55 + 1.8) * 60;
@@ -272,6 +301,7 @@ export class Game {
     if (expected.side !== side || expected.positivePolarity !== this.#positivePolarity) {
       const first = LOCK_SEQUENCE[0];
       this.#sequenceProgress = side === first.side && this.#positivePolarity === first.positivePolarity ? 1 : 0;
+      if (this.#sequenceProgress === 1) this.#score += 100;
       this.#syncSequenceUI(
         this.#sequenceProgress
           ? "Incorrect pulse · sequence restarted at step 1"
@@ -282,8 +312,10 @@ export class Game {
     }
 
     this.#sequenceProgress += 1;
+    this.#score += 100;
     if (this.#sequenceProgress === LOCK_SEQUENCE.length) {
       this.#locksUnlocked = true;
+      this.#score += 500;
       this.#syncSequenceUI();
       this.#status.textContent = "Sequence complete · pin locks released";
       return;
@@ -317,11 +349,14 @@ export class Game {
       const next = LOCK_SEQUENCE[this.#sequenceProgress];
       this.#sequenceStatus.textContent = `Step ${this.#sequenceProgress} of 3 accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`;
     }
+    this.#syncHud();
   }
 
   #resetLockSequence = () => {
     this.#sequenceProgress = 0;
     this.#locksUnlocked = false;
+    this.#score = 0;
+    this.#runTime = 0;
     this.#syncSequenceUI("Sequence reset · start with LEFT / N → S");
     this.#status.textContent = "Pin locks re-engaged";
   };
@@ -355,6 +390,60 @@ export class Game {
       : this.#isSystemReady()
         ? "Ready · waiting for sequence"
         : "Standby · interlocks required";
+    this.#syncHud();
+  }
+
+  #syncHud() {
+    const hud = this.#hud;
+    const pulsePhase = this.#pulseEnabled
+      ? (this.#elapsed - this.#pulseStartedAt) % this.#pulseInterval
+      : 0;
+    const pulseActive = this.#pulseEnabled && this.#pulseEnvelope > 0.08;
+    hud.pulseValue.textContent = this.#pulseEnabled
+      ? pulseActive
+        ? "PULSE"
+        : `${(this.#pulseInterval - pulsePhase).toFixed(1)} s`
+      : `${this.#pulseInterval.toFixed(2)} s`;
+    hud.pulseMeta.textContent = this.#pulseEnabled
+      ? `Interval ${this.#pulseInterval.toFixed(2)} s${pulseActive ? " · active" : ""}`
+      : this.#isSystemReady()
+        ? "Sequencer standby"
+        : "Interlocks offline";
+    hud.pulseMeter.style.width = this.#pulseEnabled
+      ? `${(pulsePhase / this.#pulseInterval) * 100}%`
+      : "0%";
+
+    hud.lockProgress.textContent = `${String(this.#sequenceProgress).padStart(2, "0")} / 03`;
+    hud.lockMeta.textContent = this.#locksUnlocked
+      ? "Pin locks released"
+      : this.#blockedPlungers.left || this.#blockedPlungers.right
+        ? "Ballast obstructed"
+        : `${this.#sequenceProgress} accepted`;
+    hud.lockSteps.forEach((step, index) => {
+      step.dataset.complete = String(this.#locksUnlocked || index < this.#sequenceProgress);
+    });
+
+    hud.score.textContent = String(this.#score).padStart(6, "0");
+    const minutes = Math.floor(this.#runTime / 60);
+    const seconds = Math.floor(this.#runTime % 60);
+    const tenths = Math.floor(this.#runTime * 10) % 10;
+    hud.timer.textContent = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${tenths}`;
+    hud.timerState.textContent = this.#locksUnlocked ? "Stopped · locks released" : "Elapsed attempt time";
+
+    if (this.#locksUnlocked) {
+      hud.stageNumber.textContent = "03";
+      hud.stageName.textContent = "Lock release";
+    } else if (!this.#isSystemReady()) {
+      hud.stageNumber.textContent = "01";
+      hud.stageName.textContent = "Systems check";
+    } else {
+      hud.stageNumber.textContent = "02";
+      hud.stageName.textContent = this.#blockedPlungers.left || this.#blockedPlungers.right
+        ? "Clear ballast"
+        : this.#sequenceProgress
+          ? `Pulse ${this.#sequenceProgress + 1} of 3`
+          : "Magnetic sequence";
+    }
   }
 
   #onPulseIntervalInput = () => {
@@ -399,6 +488,7 @@ export class Game {
       this.#syncSequenceUI("Sequence cleared · safety interlock offline");
     }
     this.#syncControls();
+    this.#syncHud();
   }
 
   #syncControls() {
