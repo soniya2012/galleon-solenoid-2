@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#071a2b" />
+    <title>Galleon Solenoid</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="game-shell">
+      <header class="game-header">
+        <div>
+          <p class="eyebrow">A voyage across the unknown</p>
+          <h1>Galleon <span>Solenoid</span></h1>
+        </div>
+        <p class="controls-hint">Steer with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrow keys</p>
+      </header>
+      <section class="game-frame" aria-label="Galleon Solenoid game">
+        <canvas id="game-canvas" aria-label="Sail your galleon across the open sea">
+          Your browser does not support HTML5 Canvas.
+        </canvas>
+        <div class="game-status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span id="game-status">Ready to sail</span>
+        </div>
+      </section>
+      <footer class="game-footer">
+        <span>OPEN WATERS</span>
+        <span>Move your ship to begin</span>
+      </footer>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
