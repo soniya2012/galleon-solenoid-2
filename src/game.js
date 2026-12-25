@@ -741,7 +741,7 @@ export class Game {
       this.#emitParticles(side === "left" ? 349 : 611, 242, "spark", 9);
       this.#playSound("impact");
       if (manuallyHeld && !this.#locksUnlocked) {
-        this.#syncSequenceUI("Ballast collision · pulse held until clear");
+        this.#syncSequenceUI("Ballast blocks the lane · wait, then tap again");
       }
     }
     this.#blockedPlungers[side] = blocked;
