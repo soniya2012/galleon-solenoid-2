@@ -30,6 +30,12 @@ export class Game {
   #positivePolarity = true;
   #containmentEnabled = true;
   #plungerStroke = { left: 0, right: 0 };
+  #ballasts = {
+    left: { x: 350, y: 211 },
+    right: { x: 610, y: 211 },
+  };
+  #blockedPlungers = { left: false, right: false };
+  #pendingSequencePulses = new Set();
   #pointerPlunger = null;
   #pointerId = null;
   #pulseEnabled = false;
@@ -157,8 +163,12 @@ export class Game {
 
   #update(delta) {
     const canMove = this.#coilPowered && this.#containmentEnabled;
-    const leftHeld = this.#keys.has("a") || this.#keys.has("arrowleft") || this.#pointerPlunger === "left";
-    const rightHeld = this.#keys.has("d") || this.#keys.has("arrowright") || this.#pointerPlunger === "right";
+    this.#ballasts.left.x = 350 + Math.sin(this.#elapsed * 1.05) * 60;
+    this.#ballasts.left.y = 211 + Math.sin(this.#elapsed * 0.75) * 5;
+    this.#ballasts.right.x = 610 + Math.sin(this.#elapsed * 1.55 + 1.8) * 60;
+    this.#ballasts.right.y = 211 + Math.sin(this.#elapsed * 1.2 + 0.6) * 6;
+    const leftHeld = this.#isPlungerHeld("left");
+    const rightHeld = this.#isPlungerHeld("right");
     if (this.#pulseEnabled && canMove) {
       const phase = (this.#elapsed - this.#pulseStartedAt) % this.#pulseInterval;
       const pulseDuration = Math.min(0.3, this.#pulseInterval * 0.48);
@@ -167,10 +177,48 @@ export class Game {
       this.#pulseEnvelope = 0;
     }
     const response = 1 - Math.exp(-delta * 12);
-    const leftTarget = canMove ? Math.max(leftHeld ? 1 : 0, this.#pulseEnvelope) : 0;
-    const rightTarget = canMove ? Math.max(rightHeld ? 1 : 0, this.#pulseEnvelope) : 0;
+    const leftRequested = canMove && (leftHeld || this.#pulseEnvelope > 0.05);
+    const rightRequested = canMove && (rightHeld || this.#pulseEnvelope > 0.05);
+    const leftCandidate = this.#plungerStroke.left + (1 - this.#plungerStroke.left) * response;
+    const rightCandidate = this.#plungerStroke.right + (1 - this.#plungerStroke.right) * response;
+    const leftBlocked = leftRequested && this.#ballastCollision("left", 331 + leftCandidate * 18);
+    const rightBlocked = rightRequested && this.#ballastCollision("right", 629 - rightCandidate * 18);
+    this.#handleBallastCollision("left", leftBlocked);
+    this.#handleBallastCollision("right", rightBlocked);
+
+    if (leftRequested && !leftBlocked && this.#pendingSequencePulses.delete("left")) {
+      this.#recordSequencePulse("left");
+    }
+    if (rightRequested && !rightBlocked && this.#pendingSequencePulses.delete("right")) {
+      this.#recordSequencePulse("right");
+    }
+
+    const leftTarget = leftRequested && !leftBlocked ? Math.max(leftHeld ? 1 : 0, this.#pulseEnvelope) : 0;
+    const rightTarget = rightRequested && !rightBlocked ? Math.max(rightHeld ? 1 : 0, this.#pulseEnvelope) : 0;
     this.#plungerStroke.left += (leftTarget - this.#plungerStroke.left) * response;
     this.#plungerStroke.right += (rightTarget - this.#plungerStroke.right) * response;
+  }
+
+  #ballastCollision(side, plungerCenterX) {
+    const ballast = this.#ballasts[side];
+    const plunger = { left: plungerCenterX - 19, top: 216, right: plungerCenterX + 19, bottom: 270 };
+    const obstacle = { left: ballast.x - 18, top: ballast.y - 15, right: ballast.x + 18, bottom: ballast.y + 15 };
+    return plunger.left < obstacle.right
+      && plunger.right > obstacle.left
+      && plunger.top < obstacle.bottom
+      && plunger.bottom > obstacle.top;
+  }
+
+  #handleBallastCollision(side, blocked) {
+    if (blocked && !this.#blockedPlungers[side]) {
+      const label = side === "left" ? "Left" : "Right";
+      this.#status.textContent = `Cannon ballast collision · ${label.toLowerCase()} plunger blocked`;
+      if (this.#sequenceProgress > 0 && !this.#locksUnlocked) {
+        this.#sequenceProgress = 0;
+        this.#syncSequenceUI("Ballast collision · sequence reset");
+      }
+    }
+    this.#blockedPlungers[side] = blocked;
   }
 
   #isSystemReady() {
@@ -692,6 +740,8 @@ export class Game {
 
     this.#drawPlunger(context, leftPlunger, true);
     this.#drawPlunger(context, rightPlunger, false);
+    this.#drawBallast(context, this.#ballasts.left, this.#blockedPlungers.left);
+    this.#drawBallast(context, this.#ballasts.right, this.#blockedPlungers.right);
     const leftLockReleased = leftActive || this.#locksUnlocked;
     const rightLockReleased = rightActive || this.#locksUnlocked;
     this.#drawPinLock(context, leftPlunger, leftLockReleased);
@@ -819,6 +869,21 @@ export class Game {
       context.lineWidth = 4;
     }
 
+    context.strokeStyle = "#172124";
+    context.lineWidth = 7;
+    context.beginPath();
+    context.moveTo(centerX - 70, 210);
+    context.lineTo(centerX + 70, 210);
+    context.stroke();
+    context.strokeStyle = "#a9976c";
+    context.lineWidth = 1.5;
+    context.beginPath();
+    context.moveTo(centerX - 68, 207);
+    context.lineTo(centerX + 68, 207);
+    context.moveTo(centerX - 68, 216);
+    context.lineTo(centerX + 68, 216);
+    context.stroke();
+
     context.fillStyle = "#303b3d";
     for (const x of [centerX - 77, centerX + 77]) {
       context.fillRect(x - 8, 197, 16, 80);
@@ -872,6 +937,71 @@ export class Game {
     context.beginPath();
     context.arc(centerX, 243, 4, 0, Math.PI * 2);
     context.fill();
+  }
+
+  #drawBallast(context, ballast, blocked) {
+    context.save();
+    context.translate(ballast.x, ballast.y);
+    context.fillStyle = "rgba(0, 0, 0, 0.42)";
+    context.beginPath();
+    context.ellipse(1, 18, 20, 5, 0, 0, Math.PI * 2);
+    context.fill();
+
+    const metal = context.createLinearGradient(-18, -15, 18, 15);
+    metal.addColorStop(0, "#b4a37d");
+    metal.addColorStop(0.24, "#687473");
+    metal.addColorStop(0.62, "#303d40");
+    metal.addColorStop(1, "#98784c");
+    context.fillStyle = metal;
+    context.beginPath();
+    context.roundRect(-18, -15, 36, 30, 5);
+    context.fill();
+    context.strokeStyle = blocked ? "#ffbf62" : "#c1a46d";
+    context.lineWidth = blocked ? 3 : 2;
+    context.stroke();
+
+    context.save();
+    context.beginPath();
+    context.roundRect(-15, -12, 30, 24, 3);
+    context.clip();
+    context.fillStyle = "rgba(18, 26, 27, 0.75)";
+    for (let stripe = -2; stripe <= 2; stripe += 1) {
+      context.beginPath();
+      context.moveTo(stripe * 12 - 5, -14);
+      context.lineTo(stripe * 12 + 1, -14);
+      context.lineTo(stripe * 12 + 14, 14);
+      context.lineTo(stripe * 12 + 8, 14);
+      context.closePath();
+      context.fill();
+    }
+    context.restore();
+
+    context.fillStyle = "#d7bf8c";
+    context.beginPath();
+    context.arc(-11, -8, 2, 0, Math.PI * 2);
+    context.arc(11, -8, 2, 0, Math.PI * 2);
+    context.arc(-11, 8, 2, 0, Math.PI * 2);
+    context.arc(11, 8, 2, 0, Math.PI * 2);
+    context.fill();
+
+    context.fillStyle = blocked ? "#ffd078" : "#a2aaa0";
+    context.beginPath();
+    context.arc(0, 0, 4, 0, Math.PI * 2);
+    context.fill();
+
+    if (blocked) {
+      context.strokeStyle = "#ffce76";
+      context.lineWidth = 2;
+      context.beginPath();
+      context.moveTo(-22, 17);
+      context.lineTo(-16, 22);
+      context.lineTo(-12, 16);
+      context.moveTo(22, 17);
+      context.lineTo(16, 22);
+      context.lineTo(12, 16);
+      context.stroke();
+    }
+    context.restore();
   }
 
   #drawPinLock(context, x, released) {
@@ -981,8 +1111,8 @@ export class Game {
       event.preventDefault();
       if (!this.#keys.has(key)) {
         this.#keys.add(key);
+        this.#pendingSequencePulses.add(side);
         this.#announcePlunger(side, true);
-        this.#recordSequencePulse(side);
       }
       return;
     }
@@ -997,7 +1127,10 @@ export class Game {
     const key = event.key.toLowerCase();
     if (!this.#keys.delete(key)) return;
     const side = PLUNGER_KEYS.get(key);
-    if (side && !this.#isPlungerHeld(side)) this.#announcePlunger(side, false);
+    if (side && !this.#isPlungerHeld(side)) {
+      this.#pendingSequencePulses.delete(side);
+      this.#announcePlunger(side, false);
+    }
   };
 
   #onPointerDown = (event) => {
@@ -1007,9 +1140,9 @@ export class Game {
     event.preventDefault();
     this.#pointerId = event.pointerId;
     this.#pointerPlunger = side;
+    this.#pendingSequencePulses.add(side);
     this.#canvas.setPointerCapture(event.pointerId);
     this.#announcePlunger(side, true);
-    this.#recordSequencePulse(side);
   };
 
   #onPointerUp = (event) => {
@@ -1020,7 +1153,10 @@ export class Game {
     if (this.#canvas.hasPointerCapture(event.pointerId)) {
       this.#canvas.releasePointerCapture(event.pointerId);
     }
-    if (side && !this.#isPlungerHeld(side)) this.#announcePlunger(side, false);
+    if (side && !this.#isPlungerHeld(side)) {
+      this.#pendingSequencePulses.delete(side);
+      this.#announcePlunger(side, false);
+    }
   };
 
   #onPointerMove = (event) => {
@@ -1034,6 +1170,7 @@ export class Game {
 
   #clearInput = () => {
     this.#keys.clear();
+    this.#pendingSequencePulses.clear();
     this.#pointerPlunger = null;
     if (this.#pointerId !== null && this.#canvas.hasPointerCapture(this.#pointerId)) {
       this.#canvas.releasePointerCapture(this.#pointerId);
