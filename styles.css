@@ -86,6 +86,122 @@ kbd {
   font: 11px "Consolas", monospace;
 }
 
+.tutorial-panel {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 15px 18px;
+  border: 1px solid #4b675f;
+  border-radius: 9px;
+  background:
+    radial-gradient(ellipse at 0% 0%, rgb(65 145 127 / 13%), transparent 55%),
+    linear-gradient(145deg, #17272b, #101a1f);
+  box-shadow: 0 12px 35px rgb(0 0 0 / 16%);
+}
+
+.tutorial-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.tutorial-kicker {
+  margin: 0 0 4px;
+  color: #86c9b7;
+  font: 9px "Consolas", monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.tutorial-heading h2 {
+  margin: 0;
+  color: #e1e8e1;
+  font-size: 15px;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.tutorial-badge {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border: 1px solid #3e5c55;
+  border-radius: 999px;
+  color: #90d9c4;
+  font: 10px "Consolas", monospace;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.tutorial-panel[data-step="complete"] .tutorial-badge {
+  border-color: #6aaa8e;
+  background: rgb(66 142 111 / 12%);
+  color: #a6f0cd;
+}
+
+.tutorial-instruction {
+  margin: 0;
+  color: #bac9c1;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.tutorial-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tutorial-step {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid #344349;
+  border-radius: 6px;
+  background: #111b20;
+  opacity: 0.6;
+}
+
+.tutorial-step[data-state="current"] {
+  border-color: #4c9b8a;
+  background: #19302f;
+  opacity: 1;
+}
+
+.tutorial-step[data-state="complete"] {
+  border-color: #547b6c;
+  background: #1b302b;
+  opacity: 1;
+}
+
+.tutorial-index,
+.tutorial-step-state {
+  color: #80928a;
+  font: 9px "Consolas", monospace;
+}
+
+.tutorial-step[data-state="current"] .tutorial-index,
+.tutorial-step[data-state="current"] .tutorial-step-state,
+.tutorial-step[data-state="complete"] .tutorial-index,
+.tutorial-step[data-state="complete"] .tutorial-step-state {
+  color: #80ddc5;
+}
+
+.tutorial-step-title {
+  overflow: hidden;
+  color: #d1d9d2;
+  font-size: 10px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .game-hud {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -651,6 +767,20 @@ canvas {
   .controls-hint {
     font-size: 11px;
     text-align: left;
+  }
+
+  .tutorial-panel {
+    gap: 10px;
+    padding: 13px;
+  }
+
+  .tutorial-heading h2 {
+    font-size: 13px;
+  }
+
+  .tutorial-steps {
+    grid-template-columns: 1fr;
+    gap: 6px;
   }
 
   .game-hud {

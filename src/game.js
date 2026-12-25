@@ -30,6 +30,7 @@ export class Game {
   #positivePolarity = true;
   #containmentEnabled = true;
   #plungerStroke = { left: 0, right: 0 };
+  #alignedPlungers = { left: false, right: false };
   #ballasts = {
     left: { x: 350, y: 211 },
     right: { x: 610, y: 211 },
@@ -52,6 +53,7 @@ export class Game {
   #sequenceStatus;
   #sequenceReset;
   #sequenceSteps;
+  #tutorial;
   #sequenceProgress = 0;
   #locksUnlocked = false;
   #hud;
@@ -63,7 +65,7 @@ export class Game {
   #frame = 0;
   #resizeObserver;
 
-  constructor(canvas, status, buttons, pulseControls, sequenceControls, hudControls) {
+  constructor(canvas, status, buttons, pulseControls, sequenceControls, tutorialControls, hudControls) {
     this.#canvas = canvas;
     this.#context = canvas.getContext("2d");
     this.#status = status;
@@ -111,6 +113,18 @@ export class Game {
     this.#sequenceSteps = steps;
     reset.addEventListener("click", this.#resetLockSequence);
 
+    const { panel: tutorialPanel, badge, instruction, steps: tutorialSteps } = tutorialControls;
+    if (
+      !(tutorialPanel instanceof HTMLElement)
+      || !(badge instanceof HTMLElement)
+      || !(instruction instanceof HTMLElement)
+      || tutorialSteps.length !== LOCK_SEQUENCE.length
+      || tutorialSteps.some((step) => !(step instanceof HTMLElement) || !step.querySelector(".tutorial-step-state"))
+    ) {
+      throw new Error("The Level 1 tutorial is missing a required element.");
+    }
+    this.#tutorial = { panel: tutorialPanel, badge, instruction, steps: tutorialSteps };
+
     if (
       !(hudControls.pulseValue instanceof HTMLElement)
       || !(hudControls.pulseMeta instanceof HTMLElement)
@@ -153,6 +167,7 @@ export class Game {
     this.#syncControls();
     this.#syncPulseUI();
     this.#syncSequenceUI();
+    this.#syncTutorial();
     this.#syncHud();
     button.addEventListener("click", () => this.#togglePulse());
     interval.addEventListener("input", this.#onPulseIntervalInput);
@@ -215,10 +230,10 @@ export class Game {
     this.#handleBallastCollision("left", leftBlocked, leftHeld);
     this.#handleBallastCollision("right", rightBlocked, rightHeld);
 
-    if (leftRequested && !leftBlocked && this.#pendingSequencePulses.delete("left")) {
+    if (leftRequested && !leftBlocked && this.#pendingSequencePulses.delete("left") && this.#arePlungersAligned()) {
       this.#recordSequencePulse("left");
     }
-    if (rightRequested && !rightBlocked && this.#pendingSequencePulses.delete("right")) {
+    if (rightRequested && !rightBlocked && this.#pendingSequencePulses.delete("right") && this.#arePlungersAligned()) {
       this.#recordSequencePulse("right");
     }
 
@@ -226,6 +241,8 @@ export class Game {
     const rightTarget = rightRequested && !rightBlocked ? Math.max(rightHeld ? 1 : 0, this.#pulseEnvelope) : 0;
     this.#plungerStroke.left += (leftTarget - this.#plungerStroke.left) * response;
     this.#plungerStroke.right += (rightTarget - this.#plungerStroke.right) * response;
+    this.#checkPlungerAlignment("left");
+    this.#checkPlungerAlignment("right");
   }
 
   #ballastCollision(side, plungerCenterX) {
@@ -240,6 +257,10 @@ export class Game {
 
   #tryRegisterSequencePulse(side) {
     if (!this.#isSystemReady()) return;
+    if (!this.#arePlungersAligned()) {
+      this.#status.textContent = "Calibrate both plungers before entering the pin code";
+      return;
+    }
     const centerX = side === "left" ? 349 : 611;
     if (this.#ballastCollision(side, centerX)) return;
     if (this.#pendingSequencePulses.delete(side)) this.#recordSequencePulse(side);
@@ -258,6 +279,34 @@ export class Game {
 
   #isSystemReady() {
     return this.#coilPowered && this.#containmentEnabled;
+  }
+
+  #arePlungersAligned() {
+    return this.#alignedPlungers.left && this.#alignedPlungers.right;
+  }
+
+  #checkPlungerAlignment(side) {
+    if (
+      !this.#isSystemReady()
+      || this.#locksUnlocked
+      || this.#alignedPlungers[side]
+      || this.#plungerStroke[side] < 0.9
+    ) {
+      return;
+    }
+
+    const centerX = side === "left"
+      ? 331 + this.#plungerStroke.left * 18
+      : 629 - this.#plungerStroke.right * 18;
+    if (this.#ballastCollision(side, centerX)) return;
+
+    this.#alignedPlungers[side] = true;
+    const label = side.toUpperCase();
+    this.#status.textContent = this.#arePlungersAligned()
+      ? "Alignment complete · enter the pin-lock sequence"
+      : `${label} plunger aligned · calibrate the other side`;
+    this.#syncSequenceUI();
+    this.#syncTutorial();
   }
 
   #isPlungerHeld(side) {
@@ -330,7 +379,10 @@ export class Game {
 
   #syncSequenceUI(message) {
     this.#sequencePanel.dataset.unlocked = String(this.#locksUnlocked);
-    this.#sequenceReset.disabled = this.#sequenceProgress === 0 && !this.#locksUnlocked;
+    this.#sequenceReset.disabled = this.#sequenceProgress === 0
+      && !this.#locksUnlocked
+      && !this.#alignedPlungers.left
+      && !this.#alignedPlungers.right;
     this.#sequenceSteps.forEach((step, index) => {
       step.dataset.state = this.#locksUnlocked || index < this.#sequenceProgress
         ? "complete"
@@ -341,6 +393,9 @@ export class Game {
 
     if (this.#locksUnlocked) {
       this.#sequenceStatus.textContent = "Sequence complete · pin locks released";
+    } else if (!this.#arePlungersAligned()) {
+      const alignedCount = Number(this.#alignedPlungers.left) + Number(this.#alignedPlungers.right);
+      this.#sequenceStatus.textContent = `Align both plungers first · ${alignedCount} of 2 calibrated`;
     } else if (message) {
       this.#sequenceStatus.textContent = message;
     } else if (this.#sequenceProgress === 0) {
@@ -350,16 +405,50 @@ export class Game {
       this.#sequenceStatus.textContent = `Step ${this.#sequenceProgress} of 3 accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`;
     }
     this.#syncHud();
+    this.#syncTutorial();
   }
 
   #resetLockSequence = () => {
     this.#sequenceProgress = 0;
     this.#locksUnlocked = false;
+    this.#alignedPlungers.left = false;
+    this.#alignedPlungers.right = false;
     this.#score = 0;
     this.#runTime = 0;
-    this.#syncSequenceUI("Sequence reset · start with LEFT / N → S");
-    this.#status.textContent = "Pin locks re-engaged";
+    this.#syncSequenceUI();
+    this.#status.textContent = "Level 1 restarted · calibrate both plungers";
   };
+
+  #syncTutorial() {
+    const ready = this.#isSystemReady();
+    const aligned = this.#arePlungersAligned();
+    const complete = this.#locksUnlocked;
+    const currentStep = complete ? 3 : !ready ? 0 : !aligned ? 1 : 2;
+    const alignedCount = Number(this.#alignedPlungers.left) + Number(this.#alignedPlungers.right);
+
+    this.#tutorial.panel.dataset.step = ["systems", "alignment", "sequence", "complete"][currentStep];
+    this.#tutorial.badge.textContent = complete ? "LEVEL COMPLETE" : `Step ${currentStep + 1} / 3`;
+    this.#tutorial.instruction.textContent = complete
+      ? "Level 1 complete. The pin-locks are released; restart the level to try again."
+      : !ready
+        ? "Energize the primary coil with Q and keep the containment field stable."
+        : !aligned
+          ? "Hold A then D (or press and hold each plunger) until both alignment lamps turn green. Wait for the moving ballast to clear."
+          : "Alignment is locked in. Enter LEFT / N → S, RIGHT / S → N, LEFT / N → S. Press E to reverse polarity between steps.";
+
+    this.#tutorial.steps.forEach((step, index) => {
+      step.dataset.state = index < currentStep ? "complete" : index === currentStep && !complete ? "current" : "pending";
+      const state = step.querySelector(".tutorial-step-state");
+      if (!(state instanceof HTMLElement)) {
+        throw new Error("Every Level 1 tutorial step requires a state indicator.");
+      }
+      state.textContent = index === 0
+        ? ready ? "READY" : "WAIT"
+        : index === 1
+          ? `${alignedCount} / 2`
+          : `${this.#sequenceProgress} / ${LOCK_SEQUENCE.length}`;
+    });
+  }
 
   #togglePulse() {
     if (!this.#pulseEnabled && !this.#isSystemReady()) {
@@ -414,11 +503,14 @@ export class Game {
       : "0%";
 
     hud.lockProgress.textContent = `${String(this.#sequenceProgress).padStart(2, "0")} / 03`;
+    const alignedCount = Number(this.#alignedPlungers.left) + Number(this.#alignedPlungers.right);
     hud.lockMeta.textContent = this.#locksUnlocked
       ? "Pin locks released"
-      : this.#blockedPlungers.left || this.#blockedPlungers.right
-        ? "Ballast obstructed"
-        : `${this.#sequenceProgress} accepted`;
+      : !this.#arePlungersAligned()
+        ? `Align ${alignedCount} / 2 plungers`
+        : this.#blockedPlungers.left || this.#blockedPlungers.right
+          ? "Ballast obstructed"
+          : `${this.#sequenceProgress} accepted`;
     hud.lockSteps.forEach((step, index) => {
       step.dataset.complete = String(this.#locksUnlocked || index < this.#sequenceProgress);
     });
@@ -431,18 +523,21 @@ export class Game {
     hud.timerState.textContent = this.#locksUnlocked ? "Stopped · locks released" : "Elapsed attempt time";
 
     if (this.#locksUnlocked) {
-      hud.stageNumber.textContent = "03";
-      hud.stageName.textContent = "Lock release";
+      hud.stageNumber.textContent = "04";
+      hud.stageName.textContent = "Level clear";
     } else if (!this.#isSystemReady()) {
       hud.stageNumber.textContent = "01";
       hud.stageName.textContent = "Systems check";
-    } else {
+    } else if (!this.#arePlungersAligned()) {
       hud.stageNumber.textContent = "02";
+      hud.stageName.textContent = "Plunger alignment";
+    } else {
+      hud.stageNumber.textContent = "03";
       hud.stageName.textContent = this.#blockedPlungers.left || this.#blockedPlungers.right
         ? "Clear ballast"
         : this.#sequenceProgress
           ? `Pulse ${this.#sequenceProgress + 1} of 3`
-          : "Magnetic sequence";
+          : "Pin-lock sequence";
     }
   }
 
@@ -483,12 +578,20 @@ export class Game {
       this.#status.textContent = "Pulse sequence stopped: safety interlock offline";
       this.#syncPulseUI();
     }
-    if (!this.#isSystemReady() && this.#sequenceProgress > 0 && !this.#locksUnlocked) {
-      this.#sequenceProgress = 0;
-      this.#syncSequenceUI("Sequence cleared · safety interlock offline");
+    if (!this.#isSystemReady() && !this.#locksUnlocked) {
+      const calibrationChanged = this.#alignedPlungers.left || this.#alignedPlungers.right;
+      this.#alignedPlungers.left = false;
+      this.#alignedPlungers.right = false;
+      if (this.#sequenceProgress > 0) {
+        this.#sequenceProgress = 0;
+        this.#syncSequenceUI("Sequence cleared · safety interlock offline");
+      } else if (calibrationChanged) {
+        this.#syncSequenceUI();
+      }
     }
     this.#syncControls();
     this.#syncHud();
+    this.#syncTutorial();
   }
 
   #syncControls() {
@@ -838,8 +941,8 @@ export class Game {
 
     const leftPlunger = 331 + this.#plungerStroke.left * 18;
     const rightPlunger = 629 - this.#plungerStroke.right * 18;
-    this.#drawSolenoidUnit(context, 350, casing, glow, leftActive);
-    this.#drawSolenoidUnit(context, 610, casing, glow, rightActive);
+    this.#drawSolenoidUnit(context, 350, casing, glow, leftActive, this.#alignedPlungers.left);
+    this.#drawSolenoidUnit(context, 610, casing, glow, rightActive, this.#alignedPlungers.right);
 
     this.#drawPlunger(context, leftPlunger, true);
     this.#drawPlunger(context, rightPlunger, false);
@@ -935,7 +1038,7 @@ export class Game {
     return this.#isSystemReady() && this.#plungerStroke[side] > 0.05;
   }
 
-  #drawSolenoidUnit(context, centerX, casing, glow, fieldActive) {
+  #drawSolenoidUnit(context, centerX, casing, glow, fieldActive, aligned) {
     context.fillStyle = "#10191d";
     context.beginPath();
     context.roundRect(centerX - 92, 193, 184, 97, 12);
@@ -1007,6 +1110,13 @@ export class Game {
     context.font = "bold 9px Consolas, monospace";
     context.textAlign = "center";
     context.fillText(centerX < 480 ? "LEFT / A" : "RIGHT / D", centerX, 188);
+    context.fillStyle = aligned ? "#70e6ca" : "#986b44";
+    context.shadowColor = aligned ? "#70e6ca" : "transparent";
+    context.shadowBlur = aligned ? 10 : 0;
+    context.beginPath();
+    context.arc(centerX + (centerX < 480 ? 64 : -64), 185, 4, 0, Math.PI * 2);
+    context.fill();
+    context.shadowBlur = 0;
     context.textAlign = "left";
   }
 

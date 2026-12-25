@@ -16,9 +16,38 @@
         </div>
         <p class="controls-hint">
           <span>Systems: <kbd>Q</kbd> power <kbd>E</kbd> polarity <kbd>F</kbd> field</span>
-          <span>Pulse plungers: tap <kbd>A</kbd>/<kbd>D</kbd> or click</span>
+          <span>Align: hold <kbd>A</kbd>/<kbd>D</kbd> · Pulse: tap or click</span>
         </p>
       </header>
+      <section class="tutorial-panel" id="level-tutorial" aria-label="Level 1 tutorial" data-step="systems">
+        <div class="tutorial-heading">
+          <div>
+            <p class="tutorial-kicker">Level 01 · Training deck</p>
+            <h2>Solenoid alignment trial</h2>
+          </div>
+          <span class="tutorial-badge" id="tutorial-badge">Step 1 / 3</span>
+        </div>
+        <p class="tutorial-instruction" id="tutorial-instruction" aria-live="polite" aria-atomic="true">
+          Energize the primary coil with Q and keep the containment field stable.
+        </p>
+        <ol class="tutorial-steps">
+          <li class="tutorial-step" data-tutorial-step="systems" data-state="current">
+            <span class="tutorial-index">01</span>
+            <span class="tutorial-step-title">Power &amp; contain</span>
+            <span class="tutorial-step-state">WAIT</span>
+          </li>
+          <li class="tutorial-step" data-tutorial-step="alignment" data-state="pending">
+            <span class="tutorial-index">02</span>
+            <span class="tutorial-step-title">Align both plungers</span>
+            <span class="tutorial-step-state">0 / 2</span>
+          </li>
+          <li class="tutorial-step" data-tutorial-step="sequence" data-state="pending">
+            <span class="tutorial-index">03</span>
+            <span class="tutorial-step-title">Release pin-locks</span>
+            <span class="tutorial-step-state">0 / 3</span>
+          </li>
+        </ol>
+      </section>
       <section class="game-hud" aria-label="Mission HUD">
         <div class="hud-card hud-pulse">
           <span class="hud-label">Pulse timing</span>
@@ -52,11 +81,11 @@
             <span id="hud-stage-number">01</span>
             <span id="hud-stage-name">Systems check</span>
           </strong>
-          <span class="hud-meta">Deep core / lab 04</span>
+          <span class="hud-meta">Level 01 / lab 04</span>
         </div>
       </section>
       <section class="game-frame" aria-label="Galleon Solenoid game">
-        <canvas id="game-canvas" aria-label="Magnetic solenoid assemblies with moving cannon ballast. Tap A or left arrow for the left plunger, D or right arrow for the right, or click either plunger. Wait for a clear lane to avoid collisions.">
+        <canvas id="game-canvas" aria-label="Magnetic solenoid assemblies with moving cannon ballast. Hold A or left arrow, or press and hold each plunger, until its alignment lamp turns green. After alignment, tap A or D to enter the pin-lock sequence. Wait for a clear lane to avoid collisions.">
           Your browser does not support HTML5 Canvas.
         </canvas>
         <div class="game-status" aria-live="polite">
@@ -136,7 +165,7 @@
             <span class="sequence-polarity">N → S</span>
           </li>
         </ol>
-        <button class="lock-reset" id="lock-reset" type="button" disabled>Reset locks</button>
+        <button class="lock-reset" id="lock-reset" type="button" disabled>Restart level</button>
       </section>
       <footer class="game-footer">
         <span>LAB 04 / DEEP CORE</span>

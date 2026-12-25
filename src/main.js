@@ -17,6 +17,12 @@ const sequenceControls = {
   reset: document.querySelector("#lock-reset"),
   steps: Array.from(document.querySelectorAll(".sequence-step")),
 };
+const tutorialControls = {
+  panel: document.querySelector("#level-tutorial"),
+  badge: document.querySelector("#tutorial-badge"),
+  instruction: document.querySelector("#tutorial-instruction"),
+  steps: Array.from(document.querySelectorAll(".tutorial-step")),
+};
 const hudControls = {
   pulseValue: document.querySelector("#hud-pulse-value"),
   pulseMeta: document.querySelector("#hud-pulse-meta"),
@@ -61,6 +67,16 @@ if (
 }
 
 if (
+  !(tutorialControls.panel instanceof HTMLElement)
+  || !(tutorialControls.badge instanceof HTMLElement)
+  || !(tutorialControls.instruction instanceof HTMLElement)
+  || tutorialControls.steps.length !== 3
+  || tutorialControls.steps.some((step) => !(step instanceof HTMLElement) || !step.querySelector(".tutorial-step-state"))
+) {
+  throw new Error("Galleon Solenoid requires all Level 1 tutorial elements.");
+}
+
+if (
   !(hudControls.pulseValue instanceof HTMLElement)
   || !(hudControls.pulseMeta instanceof HTMLElement)
   || !(hudControls.pulseMeter instanceof HTMLElement)
@@ -77,5 +93,5 @@ if (
   throw new Error("Galleon Solenoid requires all mission HUD elements.");
 }
 
-const game = new Game(canvas, status, buttons, pulseControls, sequenceControls, hudControls);
+const game = new Game(canvas, status, buttons, pulseControls, sequenceControls, tutorialControls, hudControls);
 game.start();
