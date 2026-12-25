@@ -220,12 +220,8 @@ export class Game {
     if (blocked && !this.#blockedPlungers[side]) {
       const label = side === "left" ? "Left" : "Right";
       this.#status.textContent = `Cannon ballast collision · ${label.toLowerCase()} plunger blocked`;
-      const awaitingPulse = this.#pendingSequencePulses.has(side);
-      if (manuallyHeld && !awaitingPulse && this.#sequenceProgress > 0 && !this.#locksUnlocked) {
-        this.#sequenceProgress = 0;
-        this.#syncSequenceUI("Ballast collision · sequence reset");
-      } else if (manuallyHeld && !this.#locksUnlocked) {
-        this.#syncSequenceUI("Ballast collision · wait for a clear lane");
+      if (manuallyHeld && !this.#locksUnlocked) {
+        this.#syncSequenceUI("Ballast collision · pulse held until clear");
       }
     }
     this.#blockedPlungers[side] = blocked;
