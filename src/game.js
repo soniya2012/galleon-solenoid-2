@@ -35,13 +35,15 @@ export class Game {
     right: { x: 610, y: 211 },
   };
   #blockedPlungers = { left: false, right: false };
-  #pendingSequencePulses = new Set();
+  #particles = [];
   #pointerPlunger = null;
   #pointerId = null;
   #pulseEnabled = false;
   #pulseInterval = 1;
   #pulseStartedAt = 0;
   #pulseEnvelope = 0;
+  #lastPulseCycle = -1;
+  #audioContext = null;
   #pulseButton;
   #pulseToggleLabel;
   #pulseIntervalInput;
@@ -541,10 +543,11 @@ export class Game {
     this.#ballasts.right = { x: 610, y: 211 };
     this.#blockedPlungers.left = false;
     this.#blockedPlungers.right = false;
-    this.#pendingSequencePulses.clear();
+    this.#particles = [];
     this.#pulseEnabled = false;
     this.#pulseEnvelope = 0;
     this.#pulseStartedAt = this.#elapsed;
+    this.#lastPulseCycle = -1;
     this.#sequenceProgress = 0;
     this.#laneProgress.left = 0;
     this.#laneProgress.right = 0;
@@ -640,8 +643,16 @@ export class Game {
         this.#syncControls();
         const label = this.#buttons.get(newlySubmergedControl).querySelector(".station-label").textContent;
         this.#status.textContent = `${label} lever submerged · disabled until restart`;
+        const riseProgress = Math.min(
+          this.#runTime / (this.#level.floodInterval * CONTROLS.size),
+          1,
+        );
+        const surfaceY = WORLD_HEIGHT - riseProgress * 360;
+        this.#emitParticles(180 + floodedControlCount * 230, surfaceY + 8, "bubble", 14);
+        this.#playSound("water");
       }
     }
+    this.#updateParticles(delta);
     this.#hudAccumulator += delta;
     if (this.#hudAccumulator >= 0.1) {
       this.#hudAccumulator %= 0.1;
@@ -656,10 +667,17 @@ export class Game {
     const rightHeld = this.#isPlungerHeld("right");
     if (this.#pulseEnabled && canMove) {
       const phase = (this.#elapsed - this.#pulseStartedAt) % this.#pulseInterval;
+      const pulseCycle = Math.floor((this.#elapsed - this.#pulseStartedAt) / this.#pulseInterval);
+      if (pulseCycle > this.#lastPulseCycle) {
+        this.#lastPulseCycle = pulseCycle;
+        this.#emitParticles(480, 249, "magnetic", 12);
+        this.#playSound("magnetic");
+      }
       const pulseDuration = Math.min(0.3, this.#pulseInterval * 0.48);
       this.#pulseEnvelope = phase < pulseDuration ? Math.sin((Math.PI * phase) / pulseDuration) : 0;
     } else {
       this.#pulseEnvelope = 0;
+      this.#lastPulseCycle = -1;
     }
     const response = 1 - Math.exp(-delta * 12);
     const leftRequested = canMove && (leftHeld || this.#pulseEnvelope > 0.05);
@@ -670,13 +688,6 @@ export class Game {
     const rightBlocked = rightRequested && this.#ballastCollision("right", 629 - rightCandidate * 18);
     this.#handleBallastCollision("left", leftBlocked, leftHeld);
     this.#handleBallastCollision("right", rightBlocked, rightHeld);
-
-    if (leftRequested && !leftBlocked && this.#pendingSequencePulses.delete("left") && this.#arePlungersAligned()) {
-      this.#recordSequencePulse("left");
-    }
-    if (rightRequested && !rightBlocked && this.#pendingSequencePulses.delete("right") && this.#arePlungersAligned()) {
-      this.#recordSequencePulse("right");
-    }
 
     const leftTarget = leftRequested && !leftBlocked ? Math.max(leftHeld ? 1 : 0, this.#pulseEnvelope) : 0;
     const rightTarget = rightRequested && !rightBlocked ? Math.max(rightHeld ? 1 : 0, this.#pulseEnvelope) : 0;
@@ -720,13 +731,15 @@ export class Game {
       this.#syncSequenceUI("Outside the timing window · wait for the next pulse");
       return;
     }
-    if (this.#pendingSequencePulses.delete(side)) this.#recordSequencePulse(side);
+    this.#recordSequencePulse(side);
   }
 
   #handleBallastCollision(side, blocked, manuallyHeld) {
     if (blocked && !this.#blockedPlungers[side]) {
       const label = side === "left" ? "Left" : "Right";
       this.#status.textContent = `Cannon ballast collision · ${label.toLowerCase()} plunger blocked`;
+      this.#emitParticles(side === "left" ? 349 : 611, 242, "spark", 9);
+      this.#playSound("impact");
       if (manuallyHeld && !this.#locksUnlocked) {
         this.#syncSequenceUI("Ballast collision · pulse held until clear");
       }
@@ -740,6 +753,93 @@ export class Game {
 
   #timingWindow() {
     return Math.min(this.#level.timingWindow, this.#pulseInterval * 0.45);
+  }
+
+  #emitParticles(x, y, kind, count) {
+    for (let index = 0; index < count; index += 1) {
+      const bubble = kind === "bubble";
+      const magnetic = kind === "magnetic";
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 28 + Math.random() * (bubble ? 18 : 90);
+      const lifetime = bubble ? 0.8 + Math.random() * 0.7 : 0.18 + Math.random() * 0.35;
+      this.#particles.push({
+        x,
+        y,
+        vx: bubble ? (Math.random() - 0.5) * 18 : Math.cos(angle) * speed,
+        vy: bubble ? -speed : Math.sin(angle) * speed,
+        life: lifetime,
+        maxLife: lifetime,
+        size: bubble ? 1.5 + Math.random() * 2.5 : 1 + Math.random() * 2,
+        kind,
+        color: bubble ? "#bdf8ef" : magnetic ? "#83fff1" : "#ffc477",
+      });
+    }
+    if (this.#particles.length > 160) {
+      this.#particles.splice(0, this.#particles.length - 160);
+    }
+  }
+
+  #updateParticles(delta) {
+    for (let index = this.#particles.length - 1; index >= 0; index -= 1) {
+      const particle = this.#particles[index];
+      particle.life -= delta;
+      particle.x += particle.vx * delta;
+      particle.y += particle.vy * delta;
+      if (particle.kind !== "bubble") particle.vy += 75 * delta;
+      if (particle.life <= 0) this.#particles.splice(index, 1);
+    }
+  }
+
+  #drawParticles(context) {
+    context.save();
+    for (const particle of this.#particles) {
+      context.globalAlpha = Math.min(1, particle.life / particle.maxLife);
+      context.fillStyle = particle.color;
+      if (particle.kind === "bubble") {
+        context.strokeStyle = particle.color;
+        context.lineWidth = 1;
+        context.beginPath();
+        context.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+        context.stroke();
+      } else {
+        context.beginPath();
+        context.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+        context.fill();
+      }
+    }
+    context.restore();
+  }
+
+  #playSound(effect) {
+    if (!window.AudioContext) return;
+    if (!this.#audioContext) this.#audioContext = new window.AudioContext();
+    const context = this.#audioContext;
+    if (context.state === "suspended") {
+      context.resume().catch((error) => console.error("Could not resume Galleon Solenoid audio.", error));
+    }
+
+    const sounds = {
+      magnetic: { start: 110, end: 390, duration: 0.14, volume: 0.025, type: "sawtooth" },
+      mechanical: { start: 520, end: 190, duration: 0.07, volume: 0.018, type: "square" },
+      impact: { start: 135, end: 52, duration: 0.12, volume: 0.035, type: "triangle" },
+      water: { start: 250, end: 105, duration: 0.2, volume: 0.018, type: "sine" },
+    };
+    const sound = sounds[effect];
+    if (!sound) throw new Error(`Unknown Galleon Solenoid sound: ${effect}`);
+
+    const startTime = context.currentTime;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = sound.type;
+    oscillator.frequency.setValueAtTime(sound.start, startTime);
+    oscillator.frequency.exponentialRampToValueAtTime(sound.end, startTime + sound.duration);
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.exponentialRampToValueAtTime(sound.volume, startTime + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + sound.duration);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start(startTime);
+    oscillator.stop(startTime + sound.duration);
   }
 
   #arePlungersAligned() {
@@ -762,6 +862,8 @@ export class Game {
     if (this.#ballastCollision(side, centerX)) return;
 
     this.#alignedPlungers[side] = true;
+    this.#emitParticles(side === "left" ? 349 : 611, 242, "magnetic", 8);
+    this.#playSound("mechanical");
     const label = side.toUpperCase();
     this.#status.textContent = this.#arePlungersAligned()
       ? "Alignment complete · enter the pin-lock sequence"
@@ -975,11 +1077,14 @@ export class Game {
     this.#pulseEnabled = !this.#pulseEnabled;
     if (this.#pulseEnabled) {
       this.#pulseStartedAt = this.#elapsed;
+      this.#lastPulseCycle = -1;
       this.#status.textContent = "Magnetic pulse sequence started";
     } else {
       this.#pulseEnvelope = 0;
+      this.#lastPulseCycle = -1;
       this.#status.textContent = "Magnetic pulse sequence stopped";
     }
+    this.#playSound("mechanical");
     this.#syncPulseUI();
     this.#syncSequenceUI();
   }
@@ -1097,14 +1202,20 @@ export class Game {
       case "power":
         this.#coilPowered = !this.#coilPowered;
         this.#status.textContent = this.#coilPowered ? "Primary coil energized" : "Coil power offline";
+        this.#emitParticles(175, 386, "spark", 7);
+        this.#playSound("mechanical");
         break;
       case "polarity":
         this.#positivePolarity = !this.#positivePolarity;
         this.#status.textContent = `Polarity reversed: ${this.#positivePolarity ? "north to south" : "south to north"}`;
+        this.#emitParticles(480, 249, "magnetic", 10);
+        this.#playSound("magnetic");
         break;
       case "containment":
         this.#containmentEnabled = !this.#containmentEnabled;
         this.#status.textContent = this.#containmentEnabled ? "Containment field stable" : "Containment field offline";
+        this.#emitParticles(780, 386, "spark", 7);
+        this.#playSound("mechanical");
         break;
       case "pulse":
         this.#togglePulse();
@@ -1203,6 +1314,7 @@ export class Game {
     this.#drawConsole(context, 658, 343, "CONTAINMENT", "#f0b45f", this.#containmentEnabled);
     this.#drawDust(context);
     this.#drawWater(context);
+    this.#drawParticles(context);
   }
 
   #drawCeilingPipes(context) {
@@ -1884,7 +1996,12 @@ export class Game {
     );
     const surfaceY = WORLD_HEIGHT - riseProgress * 360;
     const waveOffset = this.#elapsed * 1.8;
-    const surfaceHeight = (x) => surfaceY + Math.sin(x * 0.018 + waveOffset) * 4;
+    const waveHeight = 4 + riseProgress * 3;
+    const surfaceHeight = (x) => (
+      surfaceY
+      + Math.sin(x * 0.018 + waveOffset) * waveHeight
+      + Math.sin(x * 0.009 - waveOffset * 0.7) * 2
+    );
 
     context.save();
     context.beginPath();
@@ -1906,6 +2023,27 @@ export class Game {
     context.fillStyle = water;
     context.fill();
 
+    context.save();
+    context.beginPath();
+    for (let x = 0; x <= WORLD_WIDTH; x += 24) {
+      if (x === 0) context.moveTo(x, surfaceHeight(x));
+      else context.lineTo(x, surfaceHeight(x));
+    }
+    context.lineTo(WORLD_WIDTH, WORLD_HEIGHT);
+    context.lineTo(0, WORLD_HEIGHT);
+    context.closePath();
+    context.clip();
+    for (let shaft = 0; shaft < 8; shaft += 1) {
+      const x = (shaft * 151 + this.#elapsed * (shaft % 2 ? 8 : -5) + WORLD_WIDTH * 2) % WORLD_WIDTH;
+      const width = 18 + (shaft % 3) * 9;
+      const light = context.createLinearGradient(x, surfaceY, x + width, WORLD_HEIGHT);
+      light.addColorStop(0, "rgba(159, 255, 244, 0.10)");
+      light.addColorStop(1, "rgba(74, 199, 212, 0)");
+      context.fillStyle = light;
+      context.fillRect(x, surfaceY, width, WORLD_HEIGHT - surfaceY);
+    }
+    context.restore();
+
     context.beginPath();
     for (let x = 0; x <= WORLD_WIDTH; x += 24) {
       const y = surfaceHeight(x);
@@ -1923,13 +2061,13 @@ export class Game {
     context.shadowBlur = 0;
 
     const waterDepth = Math.max(1, WORLD_HEIGHT - surfaceY);
-    for (let bubble = 0; bubble < 18; bubble += 1) {
+    for (let bubble = 0; bubble < 26; bubble += 1) {
       const rise = (this.#elapsed * (13 + bubble % 4) + bubble * 37) % waterDepth;
       const y = WORLD_HEIGHT - rise;
       if (y < surfaceY) continue;
       const x = (bubble * 173 + Math.sin(this.#elapsed + bubble) * 8) % WORLD_WIDTH;
       context.beginPath();
-      context.arc(x, y, 1 + bubble % 3, 0, Math.PI * 2);
+      context.arc(x, y, 1 + bubble % 4, 0, Math.PI * 2);
       context.strokeStyle = "rgba(193, 251, 242, 0.52)";
       context.lineWidth = 1;
       context.stroke();
@@ -1953,7 +2091,6 @@ export class Game {
       event.preventDefault();
       if (!this.#keys.has(key)) {
         this.#keys.add(key);
-        this.#pendingSequencePulses.add(side);
         this.#announcePlunger(side, true);
         this.#tryRegisterSequencePulse(side);
       }
@@ -1971,7 +2108,6 @@ export class Game {
     if (!this.#keys.delete(key)) return;
     const side = PLUNGER_KEYS.get(key);
     if (side && !this.#isPlungerHeld(side)) {
-      this.#pendingSequencePulses.delete(side);
       this.#announcePlunger(side, false);
     }
   };
@@ -1983,7 +2119,6 @@ export class Game {
     event.preventDefault();
     this.#pointerId = event.pointerId;
     this.#pointerPlunger = side;
-    this.#pendingSequencePulses.add(side);
     this.#canvas.setPointerCapture(event.pointerId);
     this.#announcePlunger(side, true);
     this.#tryRegisterSequencePulse(side);
@@ -1998,7 +2133,6 @@ export class Game {
       this.#canvas.releasePointerCapture(event.pointerId);
     }
     if (side && !this.#isPlungerHeld(side)) {
-      this.#pendingSequencePulses.delete(side);
       this.#announcePlunger(side, false);
     }
   };
@@ -2014,7 +2148,6 @@ export class Game {
 
   #clearInput = () => {
     this.#keys.clear();
-    this.#pendingSequencePulses.clear();
     this.#pointerPlunger = null;
     if (this.#pointerId !== null && this.#canvas.hasPointerCapture(this.#pointerId)) {
       this.#canvas.releasePointerCapture(this.#pointerId);
