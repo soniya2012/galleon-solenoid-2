@@ -3,6 +3,8 @@ import { LEVELS, PROGRESS_STORAGE_KEY } from "./levels.js";
 const WORLD_WIDTH = 960;
 const WORLD_HEIGHT = 540;
 const MAX_DELTA = 1 / 30;
+const FLOOD_INTERVAL = 10;
+const WATER_RISE_DURATION = FLOOD_INTERVAL * CONTROLS.size;
 const TUTORIAL_STEP_COUNT = 3;
 const CONTROLS = new Set(["power", "polarity", "containment"]);
 const CONTROL_KEYS = new Map([
@@ -22,6 +24,8 @@ export class Game {
   #context;
   #status;
   #buttons = new Map();
+  #floodOrder = [];
+  #floodedControlCount = 0;
   #keys = new Set();
   #coilPowered = false;
   #positivePolarity = true;
@@ -220,8 +224,15 @@ export class Game {
       if (!button.querySelector(".station-state")) {
         throw new Error(`The ${control} station requires a state indicator.`);
       }
+      if (!button.querySelector(".station-label")) {
+        throw new Error(`The ${control} station requires a label.`);
+      }
       if (!button.dataset.activeLabel || !button.dataset.idleLabel) {
         throw new Error(`The ${control} station requires active and idle labels.`);
+      }
+      const floodOrder = Number(button.dataset.floodOrder);
+      if (!Number.isInteger(floodOrder) || floodOrder < 1 || floodOrder > buttons.length) {
+        throw new Error(`The ${control} station requires a valid flood order.`);
       }
       this.#buttons.set(control, button);
       button.addEventListener("click", () => this.#activateControl(control));
@@ -232,6 +243,13 @@ export class Game {
         throw new Error(`The ${control} station button is missing.`);
       }
     }
+    const floodOrders = buttons.map((button) => Number(button.dataset.floodOrder));
+    if (new Set(floodOrders).size !== buttons.length) {
+      throw new Error("Every solenoid control station must have a unique flood order.");
+    }
+    this.#floodOrder = [...buttons]
+      .sort((left, right) => Number(left.dataset.floodOrder) - Number(right.dataset.floodOrder))
+      .map((button) => button.dataset.control);
 
     this.#loadCampaignProgress();
     this.#buildSequenceUI();
@@ -517,6 +535,7 @@ export class Game {
     this.#locksUnlocked = false;
     this.#score = 0;
     this.#runTime = 0;
+    this.#floodedControlCount = 0;
     this.#hudAccumulator = 0;
     this.#clearInput();
     this.#buildSequenceUI();
@@ -593,7 +612,20 @@ export class Game {
 
   #update(delta) {
     const canMove = this.#coilPowered && this.#containmentEnabled;
-    if (this.#playing && !this.#locksUnlocked) this.#runTime += delta;
+    if (this.#playing && !this.#locksUnlocked) {
+      this.#runTime += delta;
+      const floodedControlCount = Math.min(
+        this.#floodOrder.length,
+        Math.floor(this.#runTime / FLOOD_INTERVAL),
+      );
+      if (floodedControlCount > this.#floodedControlCount) {
+        const newlySubmergedControl = this.#floodOrder[this.#floodedControlCount];
+        this.#floodedControlCount = floodedControlCount;
+        this.#syncControls();
+        const label = this.#buttons.get(newlySubmergedControl).querySelector(".station-label").textContent;
+        this.#status.textContent = `${label} lever submerged · disabled until restart`;
+      }
+    }
     this.#hudAccumulator += delta;
     if (this.#hudAccumulator >= 0.1) {
       this.#hudAccumulator %= 0.1;
@@ -968,6 +1000,17 @@ export class Game {
     hud.score.textContent = String(this.#score).padStart(6, "0");
     hud.timer.textContent = this.#formatRunTime(this.#runTime);
     hud.timerState.textContent = this.#locksUnlocked ? "Stopped · locks released" : "Elapsed attempt time";
+    const waterProgress = Math.min(this.#runTime / WATER_RISE_DURATION, 1);
+    hud.waterLevel.textContent = `${String(Math.round(waterProgress * 100)).padStart(2, "0")}%`;
+    hud.waterMeter.style.width = `${waterProgress * 100}%`;
+    const nextFloodedControl = this.#floodOrder[this.#floodedControlCount];
+    if (nextFloodedControl) {
+      const label = this.#buttons.get(nextFloodedControl).querySelector(".station-label").textContent;
+      const timeToFlood = FLOOD_INTERVAL - (this.#runTime % FLOOD_INTERVAL);
+      hud.waterMeta.textContent = `Next: ${label} · ${timeToFlood.toFixed(1)} s`;
+    } else {
+      hud.waterMeta.textContent = "All lower levers submerged";
+    }
 
     if (this.#locksUnlocked) {
       hud.stageNumber.textContent = "04";
@@ -1001,6 +1044,11 @@ export class Game {
 
   #activateControl(control) {
     if (!this.#playing) return;
+    if (this.#isControlSubmerged(control)) {
+      const label = this.#buttons.get(control).querySelector(".station-label").textContent;
+      this.#status.textContent = `${label} lever submerged · restart level to restore`;
+      return;
+    }
     switch (control) {
       case "power":
         this.#coilPowered = !this.#coilPowered;
@@ -1045,16 +1093,25 @@ export class Game {
 
   #syncControls() {
     for (const [control, button] of this.#buttons) {
+      const submerged = this.#isControlSubmerged(control);
       const active = control === "power"
         ? this.#coilPowered
         : control === "polarity"
           ? this.#positivePolarity
           : this.#containmentEnabled;
+      button.disabled = submerged;
+      button.dataset.submerged = String(submerged);
       button.setAttribute("aria-pressed", String(active));
-      button.querySelector(".station-state").textContent = active
-        ? button.dataset.activeLabel
-        : button.dataset.idleLabel;
+      button.querySelector(".station-state").textContent = submerged
+        ? "SUBMERGED"
+        : active
+          ? button.dataset.activeLabel
+          : button.dataset.idleLabel;
     }
+  }
+
+  #isControlSubmerged(control) {
+    return Number(this.#buttons.get(control).dataset.floodOrder) <= this.#floodedControlCount;
   }
 
   #render() {
@@ -1101,6 +1158,7 @@ export class Game {
     this.#drawConsole(context, 52, 343, "FIELD CONTROL", "#4fd9d1", this.#coilPowered);
     this.#drawConsole(context, 658, 343, "CONTAINMENT", "#f0b45f", this.#containmentEnabled);
     this.#drawDust(context);
+    this.#drawWater(context);
   }
 
   #drawCeilingPipes(context) {
@@ -1772,6 +1830,63 @@ export class Game {
       context.beginPath();
       context.arc(x + Math.sin(this.#elapsed + mote) * 2, y, 1 + (mote % 2) * 0.5, 0, Math.PI * 2);
       context.fill();
+    }
+
+    #drawWater(context) {
+      const riseProgress = Math.min(this.#runTime / WATER_RISE_DURATION, 1);
+      const surfaceY = WORLD_HEIGHT - riseProgress * 360;
+      const waveOffset = this.#elapsed * 1.8;
+      const surfaceHeight = (x) => surfaceY + Math.sin(x * 0.018 + waveOffset) * 4;
+
+      context.save();
+      context.beginPath();
+      for (let x = 0; x <= WORLD_WIDTH; x += 24) {
+        const y = surfaceHeight(x);
+        if (x === 0) {
+          context.moveTo(x, y);
+        } else {
+          context.lineTo(x, y);
+        }
+      }
+      context.lineTo(WORLD_WIDTH, WORLD_HEIGHT);
+      context.lineTo(0, WORLD_HEIGHT);
+      context.closePath();
+      const water = context.createLinearGradient(0, surfaceY, 0, WORLD_HEIGHT);
+      water.addColorStop(0, "rgba(63, 190, 199, 0.38)");
+      water.addColorStop(0.35, "rgba(24, 117, 144, 0.62)");
+      water.addColorStop(1, "rgba(5, 39, 67, 0.84)");
+      context.fillStyle = water;
+      context.fill();
+
+      context.beginPath();
+      for (let x = 0; x <= WORLD_WIDTH; x += 24) {
+        const y = surfaceHeight(x);
+        if (x === 0) {
+          context.moveTo(x, y);
+        } else {
+          context.lineTo(x, y);
+        }
+      }
+      context.strokeStyle = "rgba(157, 245, 239, 0.8)";
+      context.lineWidth = 2;
+      context.shadowColor = "#56d9df";
+      context.shadowBlur = 12;
+      context.stroke();
+      context.shadowBlur = 0;
+
+      const waterDepth = Math.max(1, WORLD_HEIGHT - surfaceY);
+      for (let bubble = 0; bubble < 18; bubble += 1) {
+        const rise = (this.#elapsed * (13 + bubble % 4) + bubble * 37) % waterDepth;
+        const y = WORLD_HEIGHT - rise;
+        if (y < surfaceY) continue;
+        const x = (bubble * 173 + Math.sin(this.#elapsed + bubble) * 8) % WORLD_WIDTH;
+        context.beginPath();
+        context.arc(x, y, 1 + bubble % 3, 0, Math.PI * 2);
+        context.strokeStyle = "rgba(193, 251, 242, 0.52)";
+        context.lineWidth = 1;
+        context.stroke();
+      }
+      context.restore();
     }
   }
 

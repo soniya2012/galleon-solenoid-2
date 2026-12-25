@@ -36,6 +36,9 @@ const hudControls = {
   score: document.querySelector("#hud-score"),
   timer: document.querySelector("#hud-timer"),
   timerState: document.querySelector("#hud-timer-state"),
+  waterLevel: document.querySelector("#hud-water-level"),
+  waterMeter: document.querySelector("#hud-water-meter"),
+  waterMeta: document.querySelector("#hud-water-meta"),
   stageNumber: document.querySelector("#hud-stage-number"),
   stageName: document.querySelector("#hud-stage-name"),
   levelMeta: document.querySelector("#hud-level-meta"),
@@ -109,6 +112,9 @@ if (
   || !(hudControls.score instanceof HTMLElement)
   || !(hudControls.timer instanceof HTMLElement)
   || !(hudControls.timerState instanceof HTMLElement)
+  || !(hudControls.waterLevel instanceof HTMLElement)
+  || !(hudControls.waterMeter instanceof HTMLElement)
+  || !(hudControls.waterMeta instanceof HTMLElement)
   || !(hudControls.stageNumber instanceof HTMLElement)
   || !(hudControls.stageName instanceof HTMLElement)
   || !(hudControls.levelMeta instanceof HTMLElement)

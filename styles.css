@@ -553,7 +553,7 @@ kbd {
 
 .game-hud {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 14px;
   padding: 9px;
@@ -599,8 +599,14 @@ kbd {
 
 .hud-pulse .hud-value,
 .hud-locks .hud-value,
+.hud-water .hud-value,
 #hud-score {
   color: #8bdcc7;
+}
+
+.hud-water .hud-meter span {
+  background: linear-gradient(90deg, #42aab8, #b6f2d8);
+  box-shadow: 0 0 8px rgb(66 170 184 / 45%);
 }
 
 .hud-timer {
@@ -722,6 +728,34 @@ canvas {
 .station-button:hover {
   border-color: #71847b;
   transform: translateY(-1px);
+}
+
+.station-button:disabled {
+  border-color: #347587;
+  background: linear-gradient(145deg, #19363e, #10272f);
+  color: #98b9bb;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.station-button[data-submerged="true"] {
+  position: relative;
+  overflow: hidden;
+}
+
+.station-button[data-submerged="true"]::after {
+  position: absolute;
+  inset: 48% 0 0;
+  border-top: 1px solid rgb(119 224 236 / 75%);
+  background:
+    linear-gradient(180deg, rgb(42 151 174 / 28%), rgb(9 66 94 / 76%)),
+    repeating-linear-gradient(115deg, transparent 0 16px, rgb(128 231 239 / 10%) 17px 18px);
+  content: "";
+  pointer-events: none;
+}
+
+.station-button[data-submerged="true"] .station-state {
+  color: #a6e4e8;
 }
 
 .station-button:focus-visible {
