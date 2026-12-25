@@ -27,6 +27,235 @@ body {
   width: min(100%, 1120px);
 }
 
+[hidden] {
+  display: none !important;
+}
+
+.game-overlay {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: 24px;
+  background: rgb(3 11 16 / 82%);
+  backdrop-filter: blur(10px);
+}
+
+.screen-card {
+  width: min(100%, 650px);
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding: clamp(22px, 5vw, 38px);
+  border: 1px solid #526c65;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse at 12% 0%, rgb(65 145 127 / 17%), transparent 53%),
+    linear-gradient(145deg, #1a2b30, #0d171c 75%);
+  box-shadow: 0 30px 100px rgb(0 0 0 / 55%);
+}
+
+.screen-kicker {
+  margin: 0 0 8px;
+  color: #85c8b8;
+  font: 10px "Consolas", monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.screen-card h2 {
+  margin: 0;
+  color: #f1f5f2;
+  font-size: clamp(23px, 4vw, 34px);
+  letter-spacing: -0.035em;
+}
+
+.screen-description {
+  max-width: 52ch;
+  margin: 10px 0 22px;
+  color: #aebcb5;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.level-grid {
+  display: grid;
+  gap: 9px;
+}
+
+.level-option {
+  width: 100%;
+  min-height: 76px;
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 15px;
+  border: 1px solid #3a514e;
+  border-radius: 8px;
+  background: linear-gradient(120deg, #1b3032, #111d22);
+  color: #e4ebe4;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease;
+}
+
+.level-option:not(:disabled):hover {
+  border-color: #83d9c4;
+  background: linear-gradient(120deg, #203a39, #142429);
+  transform: translateY(-1px);
+}
+
+.level-option:focus-visible,
+.level-map-button:focus-visible,
+.screen-primary:focus-visible,
+.screen-secondary:focus-visible {
+  outline: 2px solid #77d8c5;
+  outline-offset: 3px;
+}
+
+.level-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.level-option[data-completed="true"] {
+  border-color: #527b68;
+}
+
+.level-option-number {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid #806a49;
+  border-radius: 7px;
+  background: #25261f;
+  color: #d4aa67;
+  font: 12px "Consolas", monospace;
+}
+
+.level-option-copy {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.level-option-copy strong {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.level-option-copy span,
+.level-option-state {
+  color: #8da198;
+  font: 9px "Consolas", monospace;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.level-option-state {
+  color: #82d4bd;
+}
+
+.level-option[data-completed="true"] .level-option-state {
+  color: #a6f0cd;
+}
+
+.screen-status {
+  min-height: 16px;
+  margin: 15px 0 0;
+  color: #81958d;
+  font: 10px "Consolas", monospace;
+  line-height: 1.5;
+}
+
+.level-map-button,
+.screen-primary,
+.screen-secondary {
+  min-height: 42px;
+  padding: 0 15px;
+  border: 1px solid #526c65;
+  border-radius: 6px;
+  background: #172a2c;
+  color: #83d9c4;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.level-map-button:hover,
+.screen-secondary:hover {
+  border-color: #84d9c3;
+  background: #1d3536;
+}
+
+.screen-secondary {
+  border-color: #465555;
+  background: #172126;
+  color: #c4d0c9;
+}
+
+.screen-primary {
+  border-color: #70e6ca;
+  background: #20413c;
+  color: #b8f5df;
+}
+
+.screen-primary:hover {
+  background: #2a5349;
+}
+
+.completion-card {
+  width: min(100%, 540px);
+  text-align: center;
+}
+
+.completion-card .screen-description {
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.completion-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0;
+}
+
+.completion-stats div {
+  display: grid;
+  gap: 7px;
+  padding: 15px;
+  border: 1px solid #34494a;
+  border-radius: 7px;
+  background: rgb(7 16 20 / 55%);
+}
+
+.completion-stats span {
+  color: #81958d;
+  font: 9px "Consolas", monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.completion-stats strong {
+  color: #91e4ca;
+  font: 700 21px "Consolas", monospace;
+}
+
+.completion-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 9px;
+}
+
 .game-header,
 .game-footer {
   display: flex;
@@ -884,6 +1113,10 @@ canvas {
     gap: 14px;
   }
 
+  .level-map-button {
+    align-self: flex-start;
+  }
+
   .controls-hint {
     font-size: 11px;
     text-align: left;
@@ -960,6 +1193,30 @@ canvas {
 
   .game-footer span:last-child {
     text-align: right;
+  }
+
+  .game-overlay {
+    padding: 14px;
+  }
+
+  .screen-card {
+    max-height: calc(100vh - 28px);
+    padding: 22px 17px;
+  }
+
+  .level-option {
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 10px;
+    padding: 11px;
+  }
+
+  .level-option-state {
+    grid-column: 2;
+  }
+
+  .completion-actions {
+    display: grid;
+    grid-template-columns: 1fr;
   }
 }
 

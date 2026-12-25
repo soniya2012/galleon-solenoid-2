@@ -1,6 +1,9 @@
+import { LEVELS, PROGRESS_STORAGE_KEY } from "./levels.js";
+
 const WORLD_WIDTH = 960;
 const WORLD_HEIGHT = 540;
 const MAX_DELTA = 1 / 30;
+const TUTORIAL_STEP_COUNT = 3;
 const CONTROLS = new Set(["power", "polarity", "containment"]);
 const CONTROL_KEYS = new Map([
   ["q", "power"],
@@ -14,12 +17,6 @@ const PLUNGER_KEYS = new Map([
   ["d", "right"],
   ["arrowright", "right"],
 ]);
-const LOCK_SEQUENCE = [
-  { side: "left", positivePolarity: true },
-  { side: "right", positivePolarity: false },
-  { side: "left", positivePolarity: true },
-];
-
 export class Game {
   #canvas;
   #context;
@@ -52,8 +49,17 @@ export class Game {
   #sequencePanel;
   #sequenceStatus;
   #sequenceReset;
+  #sequenceList;
+  #sequenceMark;
   #sequenceSteps;
   #tutorial;
+  #levelUI;
+  #level = LEVELS[0];
+  #playing = false;
+  #resumeAvailable = false;
+  #highestUnlockedLevel = 1;
+  #completedLevels = new Set();
+  #progressWarning = "";
   #sequenceProgress = 0;
   #locksUnlocked = false;
   #hud;
@@ -65,7 +71,7 @@ export class Game {
   #frame = 0;
   #resizeObserver;
 
-  constructor(canvas, status, buttons, pulseControls, sequenceControls, tutorialControls, hudControls) {
+  constructor(canvas, status, buttons, pulseControls, sequenceControls, tutorialControls, hudControls, levelControls) {
     this.#canvas = canvas;
     this.#context = canvas.getContext("2d");
     this.#status = status;
@@ -97,33 +103,36 @@ export class Game {
       throw new Error("The magnetic pulse interval must be a valid positive value.");
     }
 
-    const { panel: sequencePanel, reset, status: sequenceStatus, steps } = sequenceControls;
+    const { panel: sequencePanel, reset, status: sequenceStatus, list, mark } = sequenceControls;
     if (
       !(sequencePanel instanceof HTMLElement)
       || !(reset instanceof HTMLButtonElement)
       || !(sequenceStatus instanceof HTMLElement)
-      || steps.length !== LOCK_SEQUENCE.length
-      || steps.some((step) => !(step instanceof HTMLElement))
+      || !(list instanceof HTMLOListElement)
+      || !(mark instanceof HTMLElement)
     ) {
       throw new Error("The pin-lock sequence is missing a required control.");
     }
     this.#sequencePanel = sequencePanel;
     this.#sequenceReset = reset;
     this.#sequenceStatus = sequenceStatus;
-    this.#sequenceSteps = steps;
-    reset.addEventListener("click", this.#resetLockSequence);
+    this.#sequenceList = list;
+    this.#sequenceMark = mark;
+    reset.addEventListener("click", this.#restartCurrentLevel);
 
-    const { panel: tutorialPanel, badge, instruction, steps: tutorialSteps } = tutorialControls;
+    const { panel: tutorialPanel, kicker, title, badge, instruction, steps: tutorialSteps } = tutorialControls;
     if (
       !(tutorialPanel instanceof HTMLElement)
+      || !(kicker instanceof HTMLElement)
+      || !(title instanceof HTMLElement)
       || !(badge instanceof HTMLElement)
       || !(instruction instanceof HTMLElement)
-      || tutorialSteps.length !== LOCK_SEQUENCE.length
+      || tutorialSteps.length !== TUTORIAL_STEP_COUNT
       || tutorialSteps.some((step) => !(step instanceof HTMLElement) || !step.querySelector(".tutorial-step-state"))
     ) {
-      throw new Error("The Level 1 tutorial is missing a required element.");
+      throw new Error("The mission tutorial is missing a required element.");
     }
-    this.#tutorial = { panel: tutorialPanel, badge, instruction, steps: tutorialSteps };
+    this.#tutorial = { panel: tutorialPanel, kicker, title, badge, instruction, steps: tutorialSteps };
 
     if (
       !(hudControls.pulseValue instanceof HTMLElement)
@@ -131,17 +140,75 @@ export class Game {
       || !(hudControls.pulseMeter instanceof HTMLElement)
       || !(hudControls.lockProgress instanceof HTMLElement)
       || !(hudControls.lockMeta instanceof HTMLElement)
-      || hudControls.lockSteps.length !== LOCK_SEQUENCE.length
-      || hudControls.lockSteps.some((step) => !(step instanceof HTMLElement))
+      || !(hudControls.lockMeter instanceof HTMLElement)
       || !(hudControls.score instanceof HTMLElement)
       || !(hudControls.timer instanceof HTMLElement)
       || !(hudControls.timerState instanceof HTMLElement)
       || !(hudControls.stageNumber instanceof HTMLElement)
       || !(hudControls.stageName instanceof HTMLElement)
+      || !(hudControls.levelMeta instanceof HTMLElement)
     ) {
       throw new Error("The mission HUD is missing a required element.");
     }
     this.#hud = hudControls;
+
+    const {
+      gameContent,
+      selectScreen,
+      selectButtons,
+      selectStatus,
+      selectOpen,
+      resume,
+      completeScreen,
+      completionKicker,
+      completionTitle,
+      completionMessage,
+      completionScore,
+      completionTime,
+      next,
+      replay,
+      map,
+    } = levelControls;
+    if (
+      !(gameContent instanceof HTMLElement)
+      || !(selectScreen instanceof HTMLElement)
+      || selectButtons.length !== LEVELS.length
+      || selectButtons.some((button, index) => (
+        !(button instanceof HTMLButtonElement)
+        || Number(button.dataset.level) !== LEVELS[index].id
+      ))
+      || !(selectStatus instanceof HTMLElement)
+      || !(selectOpen instanceof HTMLButtonElement)
+      || !(resume instanceof HTMLButtonElement)
+      || !(completeScreen instanceof HTMLElement)
+      || !(completionKicker instanceof HTMLElement)
+      || !(completionTitle instanceof HTMLElement)
+      || !(completionMessage instanceof HTMLElement)
+      || !(completionScore instanceof HTMLElement)
+      || !(completionTime instanceof HTMLElement)
+      || !(next instanceof HTMLButtonElement)
+      || !(replay instanceof HTMLButtonElement)
+      || !(map instanceof HTMLButtonElement)
+    ) {
+      throw new Error("The level progression screens are missing a required control.");
+    }
+    this.#levelUI = {
+      gameContent,
+      selectScreen,
+      selectButtons,
+      selectStatus,
+      selectOpen,
+      resume,
+      completeScreen,
+      completionKicker,
+      completionTitle,
+      completionMessage,
+      completionScore,
+      completionTime,
+      next,
+      replay,
+      map,
+    };
 
     for (const button of buttons) {
       const control = button.dataset.control;
@@ -164,11 +231,23 @@ export class Game {
       }
     }
 
+    this.#loadCampaignProgress();
+    this.#buildSequenceUI();
+    this.#levelUI.selectButtons.forEach((button) => {
+      button.addEventListener("click", () => this.#startLevel(Number(button.dataset.level)));
+    });
+    this.#levelUI.selectOpen.addEventListener("click", () => this.#showLevelSelect());
+    this.#levelUI.resume.addEventListener("click", this.#resumeLevel);
+    this.#levelUI.next.addEventListener("click", () => this.#startLevel(this.#level.id + 1));
+    this.#levelUI.replay.addEventListener("click", () => this.#startLevel(this.#level.id));
+    this.#levelUI.map.addEventListener("click", () => this.#showLevelSelect());
+    this.#refreshLevelOptions();
     this.#syncControls();
     this.#syncPulseUI();
     this.#syncSequenceUI();
     this.#syncTutorial();
     this.#syncHud();
+    this.#showLevelSelect();
     button.addEventListener("click", () => this.#togglePulse());
     interval.addEventListener("input", this.#onPulseIntervalInput);
     this.#resizeObserver = new ResizeObserver(() => this.#resize());
@@ -190,6 +269,253 @@ export class Game {
     this.#frame = requestAnimationFrame(this.#loop);
   }
 
+  #loadCampaignProgress() {
+    let savedProgress;
+    try {
+      savedProgress = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+    } catch (error) {
+      this.#progressWarning = "Campaign saves are unavailable; progress will last for this visit only.";
+      console.error("Could not read Galleon Solenoid campaign progress.", error);
+      return;
+    }
+
+    if (savedProgress === null) return;
+
+    let progress;
+    try {
+      progress = JSON.parse(savedProgress);
+    } catch (error) {
+      this.#progressWarning = "Saved campaign data is invalid; only Level 1 is unlocked for this visit.";
+      console.error("Could not parse Galleon Solenoid campaign progress.", error);
+      return;
+    }
+
+    const validProgress = progress
+      && Number.isInteger(progress.highestUnlockedLevel)
+      && progress.highestUnlockedLevel >= 1
+      && progress.highestUnlockedLevel <= LEVELS.length
+      && Array.isArray(progress.completedLevels)
+      && progress.completedLevels.every((levelId) => (
+        Number.isInteger(levelId) && levelId >= 1 && levelId <= LEVELS.length
+      ));
+    if (!validProgress) {
+      this.#progressWarning = "Saved campaign data is invalid; only Level 1 is unlocked for this visit.";
+      console.error("Invalid Galleon Solenoid campaign progress.", progress);
+      return;
+    }
+
+    this.#highestUnlockedLevel = progress.highestUnlockedLevel;
+    this.#completedLevels = new Set(progress.completedLevels);
+    for (const levelId of this.#completedLevels) {
+      this.#highestUnlockedLevel = Math.max(
+        this.#highestUnlockedLevel,
+        Math.min(levelId + 1, LEVELS.length),
+      );
+    }
+  }
+
+  #saveCampaignProgress() {
+    const progress = {
+      highestUnlockedLevel: this.#highestUnlockedLevel,
+      completedLevels: [...this.#completedLevels],
+    };
+    try {
+      window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+    } catch (error) {
+      this.#progressWarning = "Progress is unlocked for this visit, but could not be saved on this device.";
+      console.error("Could not save Galleon Solenoid campaign progress.", error);
+      return false;
+    }
+
+    this.#progressWarning = "";
+    return true;
+  }
+
+  #refreshLevelOptions() {
+    this.#levelUI.selectButtons.forEach((button, index) => {
+      const level = LEVELS[index];
+      const unlocked = level.id <= this.#highestUnlockedLevel;
+      const completed = this.#completedLevels.has(level.id);
+      const state = button.querySelector(".level-option-state");
+      if (!(state instanceof HTMLElement)) {
+        throw new Error(`Level ${level.id} requires a selection state label.`);
+      }
+      button.disabled = !unlocked;
+      button.dataset.completed = String(completed);
+      state.textContent = completed ? "CLEARED" : unlocked ? "AVAILABLE" : "LOCKED";
+      button.setAttribute(
+        "aria-label",
+        `Level ${level.id}: ${level.title}, ${completed ? "cleared" : unlocked ? "available" : "locked"}`,
+      );
+    });
+
+    this.#levelUI.selectStatus.textContent = this.#progressWarning
+      || `${this.#completedLevels.size} of ${LEVELS.length} levels cleared. Clear a level to unlock the next.`;
+  }
+
+  #buildSequenceUI() {
+    const sequence = this.#level.sequence;
+    this.#sequenceList.replaceChildren();
+    this.#hud.lockMeter.replaceChildren();
+    this.#sequenceSteps = sequence.map((step, index) => {
+      const item = document.createElement("li");
+      item.className = "sequence-step";
+      item.dataset.state = index === 0 ? "current" : "pending";
+
+      const number = document.createElement("span");
+      number.className = "sequence-index";
+      number.textContent = String(index + 1).padStart(2, "0");
+
+      const side = document.createElement("span");
+      side.className = "sequence-side";
+      side.textContent = step.side.toUpperCase();
+
+      const polarity = document.createElement("span");
+      polarity.className = "sequence-polarity";
+      polarity.textContent = step.positivePolarity ? "N → S" : "S → N";
+
+      item.append(number, side, polarity);
+      this.#sequenceList.append(item);
+
+      const meterStep = document.createElement("span");
+      meterStep.className = "hud-lock-step";
+      this.#hud.lockMeter.append(meterStep);
+      return item;
+    });
+    this.#hud.lockSteps = Array.from(this.#hud.lockMeter.children);
+    this.#sequenceMark.textContent = String(sequence.length).padStart(2, "0");
+    this.#sequenceList.setAttribute(
+      "aria-label",
+      `Required sequence: ${sequence.map((step) => (
+        `${step.side} ${step.positivePolarity ? "north-to-south" : "south-to-north"}`
+      )).join(", ")}`,
+    );
+  }
+
+  #showLevelSelect() {
+    this.#resumeAvailable = this.#playing;
+    if (this.#playing) {
+      this.#playing = false;
+      this.#pulseEnabled = false;
+      this.#pulseEnvelope = 0;
+      this.#clearInput();
+      this.#syncPulseUI();
+    }
+
+    this.#levelUI.gameContent.inert = true;
+    this.#levelUI.completeScreen.hidden = true;
+    this.#levelUI.selectScreen.hidden = false;
+    this.#levelUI.resume.hidden = !this.#resumeAvailable;
+    this.#refreshLevelOptions();
+    (this.#levelUI.selectButtons.find((button) => !button.disabled)
+      || this.#levelUI.resume).focus();
+  }
+
+  #resumeLevel = () => {
+    if (!this.#resumeAvailable) return;
+    this.#resumeAvailable = false;
+    this.#playing = true;
+    this.#levelUI.selectScreen.hidden = true;
+    this.#levelUI.gameContent.inert = false;
+    this.#status.textContent = `Level ${this.#level.id} resumed`;
+    this.#canvas.focus();
+  };
+
+  #startLevel(levelId) {
+    const level = LEVELS.find((entry) => entry.id === levelId);
+    if (!level) throw new Error(`Unknown Galleon Solenoid level: ${levelId}`);
+    if (level.id > this.#highestUnlockedLevel) {
+      this.#levelUI.selectStatus.textContent = `Complete Level ${level.id - 1} to unlock ${level.title}.`;
+      return;
+    }
+
+    this.#level = level;
+    this.#playing = true;
+    this.#resumeAvailable = false;
+    this.#coilPowered = false;
+    this.#positivePolarity = true;
+    this.#containmentEnabled = true;
+    this.#plungerStroke.left = 0;
+    this.#plungerStroke.right = 0;
+    this.#alignedPlungers.left = false;
+    this.#alignedPlungers.right = false;
+    this.#ballasts.left = { x: 350, y: 211 };
+    this.#ballasts.right = { x: 610, y: 211 };
+    this.#blockedPlungers.left = false;
+    this.#blockedPlungers.right = false;
+    this.#pendingSequencePulses.clear();
+    this.#pulseEnabled = false;
+    this.#pulseEnvelope = 0;
+    this.#pulseStartedAt = this.#elapsed;
+    this.#sequenceProgress = 0;
+    this.#locksUnlocked = false;
+    this.#score = 0;
+    this.#runTime = 0;
+    this.#hudAccumulator = 0;
+    this.#clearInput();
+    this.#buildSequenceUI();
+
+    this.#tutorial.kicker.textContent = `Level ${String(level.id).padStart(2, "0")} · ${level.subtitle}`;
+    this.#tutorial.title.textContent = level.title;
+    this.#hud.levelMeta.textContent = `Level ${String(level.id).padStart(2, "0")} / ${level.subtitle}`;
+    this.#levelUI.gameContent.inert = false;
+    this.#levelUI.selectScreen.hidden = true;
+    this.#levelUI.completeScreen.hidden = true;
+    this.#syncControls();
+    this.#syncPulseUI();
+    this.#syncSequenceUI();
+    this.#syncTutorial();
+    this.#syncHud();
+    this.#status.textContent = `Level ${level.id} started · ${level.title}`;
+    this.#canvas.focus();
+  }
+
+  #restartCurrentLevel = () => {
+    if (!this.#playing) return;
+    this.#startLevel(this.#level.id);
+  };
+
+  #completeCurrentLevel() {
+    this.#playing = false;
+    this.#pulseEnabled = false;
+    this.#pulseEnvelope = 0;
+    this.#clearInput();
+    this.#completedLevels.add(this.#level.id);
+    this.#highestUnlockedLevel = Math.max(
+      this.#highestUnlockedLevel,
+      Math.min(this.#level.id + 1, LEVELS.length),
+    );
+    const progressSaved = this.#saveCampaignProgress();
+    this.#refreshLevelOptions();
+    this.#levelUI.gameContent.inert = true;
+    this.#levelUI.selectScreen.hidden = true;
+    this.#levelUI.completeScreen.hidden = false;
+    this.#levelUI.completionKicker.textContent = `Chamber ${String(this.#level.id).padStart(2, "0")} secured`;
+    this.#levelUI.completionTitle.textContent = `${this.#level.title} complete`;
+    this.#levelUI.completionMessage.textContent = this.#level.id === LEVELS.length
+      ? "Campaign complete. The galleon's deep-core magnetic array is stable."
+      : `Pin-locks released. Level ${this.#level.id + 1} is now unlocked.`;
+    if (!progressSaved) {
+      this.#levelUI.completionMessage.textContent += " " + this.#progressWarning;
+    }
+    this.#levelUI.completionScore.textContent = String(this.#score).padStart(6, "0");
+    this.#levelUI.completionTime.textContent = this.#formatRunTime(this.#runTime);
+    this.#levelUI.next.hidden = this.#level.id === LEVELS.length;
+    this.#syncPulseUI();
+    this.#syncSequenceUI();
+    this.#syncTutorial();
+    this.#syncHud();
+    this.#status.textContent = `Level ${this.#level.id} complete · pin locks released`;
+    (this.#levelUI.next.hidden ? this.#levelUI.replay : this.#levelUI.next).focus();
+  }
+
+  #formatRunTime(runTime) {
+    const minutes = Math.floor(runTime / 60);
+    const seconds = Math.floor(runTime % 60);
+    const tenths = Math.floor(runTime * 10) % 10;
+    return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${tenths}`;
+  }
+
   #loop = (time) => {
     const delta = this.#lastTime === 0 ? 0 : Math.min((time - this.#lastTime) / 1000, MAX_DELTA);
     this.#lastTime = time;
@@ -201,16 +527,17 @@ export class Game {
 
   #update(delta) {
     const canMove = this.#coilPowered && this.#containmentEnabled;
-    if (!this.#locksUnlocked) this.#runTime += delta;
+    if (this.#playing && !this.#locksUnlocked) this.#runTime += delta;
     this.#hudAccumulator += delta;
     if (this.#hudAccumulator >= 0.1) {
       this.#hudAccumulator %= 0.1;
       this.#syncHud();
     }
-    this.#ballasts.left.x = 350 + Math.sin(this.#elapsed * 1.05) * 60;
-    this.#ballasts.left.y = 211 + Math.sin(this.#elapsed * 0.75) * 5;
-    this.#ballasts.right.x = 610 + Math.sin(this.#elapsed * 1.55 + 1.8) * 60;
-    this.#ballasts.right.y = 211 + Math.sin(this.#elapsed * 1.2 + 0.6) * 6;
+    const ballastSpeed = this.#level.ballastSpeed;
+    this.#ballasts.left.x = 350 + Math.sin(this.#elapsed * 1.05 * ballastSpeed) * 60;
+    this.#ballasts.left.y = 211 + Math.sin(this.#elapsed * 0.75 * ballastSpeed) * 5;
+    this.#ballasts.right.x = 610 + Math.sin(this.#elapsed * 1.55 * ballastSpeed + 1.8) * 60;
+    this.#ballasts.right.y = 211 + Math.sin(this.#elapsed * 1.2 * ballastSpeed + 0.6) * 6;
     const leftHeld = this.#isPlungerHeld("left");
     const rightHeld = this.#isPlungerHeld("right");
     if (this.#pulseEnabled && canMove) {
@@ -256,7 +583,7 @@ export class Game {
   }
 
   #tryRegisterSequencePulse(side) {
-    if (!this.#isSystemReady()) return;
+    if (!this.#playing || !this.#isSystemReady()) return;
     if (!this.#arePlungersAligned()) {
       this.#status.textContent = "Calibrate both plungers before entering the pin code";
       return;
@@ -344,17 +671,18 @@ export class Game {
   }
 
   #recordSequencePulse(side) {
-    if (!this.#isSystemReady() || this.#locksUnlocked) return;
+    if (!this.#playing || !this.#isSystemReady() || this.#locksUnlocked) return;
 
-    const expected = LOCK_SEQUENCE[this.#sequenceProgress];
+    const sequence = this.#level.sequence;
+    const expected = sequence[this.#sequenceProgress];
     if (expected.side !== side || expected.positivePolarity !== this.#positivePolarity) {
-      const first = LOCK_SEQUENCE[0];
+      const first = sequence[0];
       this.#sequenceProgress = side === first.side && this.#positivePolarity === first.positivePolarity ? 1 : 0;
       if (this.#sequenceProgress === 1) this.#score += 100;
       this.#syncSequenceUI(
         this.#sequenceProgress
           ? "Incorrect pulse · sequence restarted at step 1"
-          : "Incorrect pulse · start with LEFT / N → S",
+          : `Incorrect pulse · start with ${first.side.toUpperCase()} / ${first.positivePolarity ? "N → S" : "S → N"}`,
       );
       this.#status.textContent = "Incorrect pulse pattern";
       return;
@@ -362,27 +690,23 @@ export class Game {
 
     this.#sequenceProgress += 1;
     this.#score += 100;
-    if (this.#sequenceProgress === LOCK_SEQUENCE.length) {
+    if (this.#sequenceProgress === sequence.length) {
       this.#locksUnlocked = true;
       this.#score += 500;
-      this.#syncSequenceUI();
-      this.#status.textContent = "Sequence complete · pin locks released";
+      this.#completeCurrentLevel();
       return;
     }
 
-    const next = LOCK_SEQUENCE[this.#sequenceProgress];
+    const next = sequence[this.#sequenceProgress];
     this.#syncSequenceUI(
-      `Step ${this.#sequenceProgress} of 3 accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`,
+      `Step ${this.#sequenceProgress} of ${sequence.length} accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`,
     );
-    this.#status.textContent = `Pulse ${this.#sequenceProgress} of 3 accepted`;
+    this.#status.textContent = `Pulse ${this.#sequenceProgress} of ${sequence.length} accepted`;
   }
 
   #syncSequenceUI(message) {
     this.#sequencePanel.dataset.unlocked = String(this.#locksUnlocked);
-    this.#sequenceReset.disabled = this.#sequenceProgress === 0
-      && !this.#locksUnlocked
-      && !this.#alignedPlungers.left
-      && !this.#alignedPlungers.right;
+    this.#sequenceReset.disabled = !this.#playing;
     this.#sequenceSteps.forEach((step, index) => {
       step.dataset.state = this.#locksUnlocked || index < this.#sequenceProgress
         ? "complete"
@@ -399,25 +723,15 @@ export class Game {
     } else if (message) {
       this.#sequenceStatus.textContent = message;
     } else if (this.#sequenceProgress === 0) {
-      this.#sequenceStatus.textContent = "Wait for a clear lane · LEFT / N → S";
+      const first = this.#level.sequence[0];
+      this.#sequenceStatus.textContent = `Wait for a clear lane · ${first.side.toUpperCase()} / ${first.positivePolarity ? "N → S" : "S → N"}`;
     } else {
-      const next = LOCK_SEQUENCE[this.#sequenceProgress];
-      this.#sequenceStatus.textContent = `Step ${this.#sequenceProgress} of 3 accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`;
+      const next = this.#level.sequence[this.#sequenceProgress];
+      this.#sequenceStatus.textContent = `Step ${this.#sequenceProgress} of ${this.#level.sequence.length} accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`;
     }
     this.#syncHud();
     this.#syncTutorial();
   }
-
-  #resetLockSequence = () => {
-    this.#sequenceProgress = 0;
-    this.#locksUnlocked = false;
-    this.#alignedPlungers.left = false;
-    this.#alignedPlungers.right = false;
-    this.#score = 0;
-    this.#runTime = 0;
-    this.#syncSequenceUI();
-    this.#status.textContent = "Level 1 restarted · calibrate both plungers";
-  };
 
   #syncTutorial() {
     const ready = this.#isSystemReady();
@@ -428,29 +742,31 @@ export class Game {
 
     this.#tutorial.panel.dataset.step = ["systems", "alignment", "sequence", "complete"][currentStep];
     this.#tutorial.badge.textContent = complete ? "LEVEL COMPLETE" : `Step ${currentStep + 1} / 3`;
+    const next = this.#level.sequence[this.#sequenceProgress];
     this.#tutorial.instruction.textContent = complete
-      ? "Level 1 complete. The pin-locks are released; restart the level to try again."
+      ? `${this.#level.title} complete. The pin-locks are released; choose another level or replay this one.`
       : !ready
         ? "Energize the primary coil with Q and keep the containment field stable."
         : !aligned
           ? "Hold A then D (or press and hold each plunger) until both alignment lamps turn green. Wait for the moving ballast to clear."
-          : "Alignment is locked in. Enter LEFT / N → S, RIGHT / S → N, LEFT / N → S. Press E to reverse polarity between steps.";
+          : `Alignment is locked in. Enter the ${this.#level.sequence.length}-pulse code shown below. Next: ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}. Press E to reverse polarity when needed.`;
 
     this.#tutorial.steps.forEach((step, index) => {
       step.dataset.state = index < currentStep ? "complete" : index === currentStep && !complete ? "current" : "pending";
       const state = step.querySelector(".tutorial-step-state");
       if (!(state instanceof HTMLElement)) {
-        throw new Error("Every Level 1 tutorial step requires a state indicator.");
+        throw new Error("Every mission tutorial step requires a state indicator.");
       }
       state.textContent = index === 0
         ? ready ? "READY" : "WAIT"
         : index === 1
           ? `${alignedCount} / 2`
-          : `${this.#sequenceProgress} / ${LOCK_SEQUENCE.length}`;
+          : `${this.#sequenceProgress} / ${this.#level.sequence.length}`;
     });
   }
 
   #togglePulse() {
+    if (!this.#playing) return;
     if (!this.#pulseEnabled && !this.#isSystemReady()) {
       this.#status.textContent = "Enable coil power and containment before pulsing";
       this.#syncPulseUI();
@@ -502,7 +818,7 @@ export class Game {
       ? `${(pulsePhase / this.#pulseInterval) * 100}%`
       : "0%";
 
-    hud.lockProgress.textContent = `${String(this.#sequenceProgress).padStart(2, "0")} / 03`;
+    hud.lockProgress.textContent = `${String(this.#sequenceProgress).padStart(2, "0")} / ${String(this.#level.sequence.length).padStart(2, "0")}`;
     const alignedCount = Number(this.#alignedPlungers.left) + Number(this.#alignedPlungers.right);
     hud.lockMeta.textContent = this.#locksUnlocked
       ? "Pin locks released"
@@ -516,10 +832,7 @@ export class Game {
     });
 
     hud.score.textContent = String(this.#score).padStart(6, "0");
-    const minutes = Math.floor(this.#runTime / 60);
-    const seconds = Math.floor(this.#runTime % 60);
-    const tenths = Math.floor(this.#runTime * 10) % 10;
-    hud.timer.textContent = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${tenths}`;
+    hud.timer.textContent = this.#formatRunTime(this.#runTime);
     hud.timerState.textContent = this.#locksUnlocked ? "Stopped · locks released" : "Elapsed attempt time";
 
     if (this.#locksUnlocked) {
@@ -536,12 +849,13 @@ export class Game {
       hud.stageName.textContent = this.#blockedPlungers.left || this.#blockedPlungers.right
         ? "Clear ballast"
         : this.#sequenceProgress
-          ? `Pulse ${this.#sequenceProgress + 1} of 3`
+          ? `Pulse ${this.#sequenceProgress + 1} of ${this.#level.sequence.length}`
           : "Pin-lock sequence";
     }
   }
 
   #onPulseIntervalInput = () => {
+    if (!this.#playing) return;
     const interval = Number(this.#pulseIntervalInput.value);
     if (!Number.isFinite(interval) || interval <= 0 || !this.#pulseIntervalInput.checkValidity()) {
       throw new Error("The magnetic pulse interval must be a valid positive value.");
@@ -552,6 +866,7 @@ export class Game {
   };
 
   #activateControl(control) {
+    if (!this.#playing) return;
     switch (control) {
       case "power":
         this.#coilPowered = !this.#coilPowered;
@@ -1318,6 +1633,7 @@ export class Game {
   }
 
   #onKeyDown = (event) => {
+    if (!this.#playing) return;
     const key = event.key.toLowerCase();
     const side = PLUNGER_KEYS.get(key);
     if (side) {
@@ -1348,7 +1664,7 @@ export class Game {
   };
 
   #onPointerDown = (event) => {
-    if (event.button !== 0) return;
+    if (!this.#playing || event.button !== 0) return;
     const side = this.#plungerAt(event);
     if (!side) return;
     event.preventDefault();
