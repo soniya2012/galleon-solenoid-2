@@ -514,6 +514,13 @@ export class Game {
     if (!Number.isFinite(level.floodInterval) || level.floodInterval <= 0) {
       throw new Error(`Level ${level.id} requires a valid flood interval.`);
     }
+    if (
+      !Number.isFinite(level.timingWindow)
+      || level.timingWindow <= 0
+      || level.timingWindow >= level.pulseInterval / 2
+    ) {
+      throw new Error(`Level ${level.id} requires a valid pulse timing window.`);
+    }
     this.#pulseIntervalInput.value = String(level.pulseInterval);
     if (!this.#pulseIntervalInput.checkValidity()) {
       throw new Error(`Level ${level.id} pulse interval is outside the supported range.`);
@@ -696,7 +703,23 @@ export class Game {
       return;
     }
     const centerX = side === "left" ? 349 : 611;
-    if (this.#ballastCollision(side, centerX)) return;
+    if (this.#ballastCollision(side, centerX)) {
+      this.#status.textContent = `Cannon ballast blocks the ${side} lane · wait for it to clear`;
+      this.#syncSequenceUI("Ballast blocks the lane · wait for it to clear");
+      return;
+    }
+    if (!this.#pulseEnabled) {
+      this.#status.textContent = "Start the pulse sequencer before entering the code";
+      this.#syncSequenceUI("Start the pulse sequencer to enter the code");
+      return;
+    }
+    const phase = (this.#elapsed - this.#pulseStartedAt) % this.#pulseInterval;
+    const distanceToBeat = Math.min(phase, this.#pulseInterval - phase);
+    if (distanceToBeat > this.#timingWindow()) {
+      this.#status.textContent = "Missed the timing window · tap with the next pulse";
+      this.#syncSequenceUI("Outside the timing window · wait for the next pulse");
+      return;
+    }
     if (this.#pendingSequencePulses.delete(side)) this.#recordSequencePulse(side);
   }
 
@@ -713,6 +736,10 @@ export class Game {
 
   #isSystemReady() {
     return this.#coilPowered && this.#containmentEnabled;
+  }
+
+  #timingWindow() {
+    return Math.min(this.#level.timingWindow, this.#pulseInterval * 0.45);
   }
 
   #arePlungersAligned() {
@@ -888,13 +915,15 @@ export class Game {
       const right = this.#isLaneUnlocked("right")
         ? "OPEN"
         : `${this.#laneProgress.right}/${this.#level.splitSequences.right.length}`;
-      this.#sequenceStatus.textContent = `Split lanes · LEFT ${left} · RIGHT ${right}`;
-    } else if (this.#sequenceProgress === 0) {
-      const first = this.#level.sequence[0];
-      this.#sequenceStatus.textContent = `Wait for a clear lane · ${first.side.toUpperCase()} / ${first.positivePolarity ? "N → S" : "S → N"}`;
+      const pulsePrompt = this.#pulseEnabled ? "Tap on beat" : "Start sequencer";
+      this.#sequenceStatus.textContent = `${pulsePrompt} · Split lanes · LEFT ${left} · RIGHT ${right} · ±${this.#timingWindow().toFixed(2)}s`;
     } else {
-      const next = this.#level.sequence[this.#sequenceProgress];
-      this.#sequenceStatus.textContent = `Step ${this.#sequenceProgress} of ${this.#sequenceLength()} accepted · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"}`;
+      const next = this.#level.sequence[this.#sequenceProgress] || this.#level.sequence[0];
+      const pulsePrompt = this.#pulseEnabled ? "Tap on beat" : "Start sequencer";
+      const progress = this.#sequenceProgress
+        ? `Step ${this.#sequenceProgress} of ${this.#sequenceLength()} accepted`
+        : "Enter the code";
+      this.#sequenceStatus.textContent = `${pulsePrompt} · ${progress} · next ${next.side.toUpperCase()} / ${next.positivePolarity ? "N → S" : "S → N"} · ±${this.#timingWindow().toFixed(2)}s`;
     }
     this.#syncHud();
     this.#syncTutorial();
@@ -909,12 +938,10 @@ export class Game {
 
     this.#tutorial.panel.dataset.step = ["systems", "alignment", "sequence", "complete"][currentStep];
     this.#tutorial.badge.textContent = complete ? "LEVEL COMPLETE" : `Step ${currentStep + 1} / 3`;
-    const rapidPulseNote = this.#level.pulseInterval <= 0.5
-      ? ` Rapid challenge: ${this.#level.pulseInterval.toFixed(2)} s pulses, water submerges a control every ${this.#level.floodInterval} s, and cannon ballast shifts faster.`
-      : "";
+    const pulseTimingNote = ` Start the pulse sequencer and tap each code entry within ±${this.#timingWindow().toFixed(2)} s of a beat.`;
     const instruction = this.#level.splitSequences
-      ? `Clear LEFT (${this.#laneProgress.left}/${this.#level.splitSequences.left.length}) and RIGHT (${this.#laneProgress.right}/${this.#level.splitSequences.right.length}) codes in either order. A wrong pulse resets only its own lane.`
-      : `Enter the ${this.#sequenceLength()}-pulse code shown below. Next: ${this.#level.sequence[this.#sequenceProgress]?.side.toUpperCase()} / ${this.#level.sequence[this.#sequenceProgress]?.positivePolarity ? "N → S" : "S → N"}. Press E to reverse polarity when needed.${rapidPulseNote}`;
+      ? `Clear LEFT (${this.#laneProgress.left}/${this.#level.splitSequences.left.length}) and RIGHT (${this.#laneProgress.right}/${this.#level.splitSequences.right.length}) codes in either order. A wrong pulse resets only its own lane.${pulseTimingNote}`
+      : `Enter the ${this.#sequenceLength()}-pulse code shown below. Next: ${this.#level.sequence[this.#sequenceProgress]?.side.toUpperCase()} / ${this.#level.sequence[this.#sequenceProgress]?.positivePolarity ? "N → S" : "S → N"}. Press E to reverse polarity when needed.${pulseTimingNote}`;
     this.#tutorial.instruction.textContent = complete
       ? `${this.#level.title} complete. The pin-locks are released; choose another level or replay this one.`
       : !ready
@@ -954,6 +981,7 @@ export class Game {
       this.#status.textContent = "Magnetic pulse sequence stopped";
     }
     this.#syncPulseUI();
+    this.#syncSequenceUI();
   }
 
   #syncPulseUI() {
@@ -1055,6 +1083,7 @@ export class Game {
     this.#pulseInterval = interval;
     if (this.#pulseEnabled) this.#pulseStartedAt = this.#elapsed;
     this.#syncPulseUI();
+    this.#syncSequenceUI();
   };
 
   #activateControl(control) {

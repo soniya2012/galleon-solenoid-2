@@ -17,7 +17,7 @@
         </div>
         <p class="controls-hint">
           <span>Systems: <kbd>Q</kbd> power <kbd>E</kbd> polarity <kbd>F</kbd> field</span>
-          <span>Align: hold <kbd>A</kbd>/<kbd>D</kbd> · Pulse: tap or click</span>
+          <span>Align: hold <kbd>A</kbd>/<kbd>D</kbd> · Code: tap on each pulse beat</span>
           <span>Rising water submerges lower controls as each mission timer advances.</span>
         </p>
         <button class="level-map-button" id="level-select-open" type="button">Level map</button>
@@ -62,7 +62,7 @@
               <ul>
                 <li>Energize the coil and keep containment stable.</li>
                 <li>Set the interval from 0.50 to 2.00 seconds, then press <kbd>P</kbd> or Start sequence.</li>
-                <li>Watch the pulse meter and field glow; press <kbd>P</kbd> again to stop.</li>
+                <li>Watch the pulse meter and field glow; press <kbd>P</kbd> again to stop. Pin-lock taps must land inside the level's timing window around each beat.</li>
               </ul>
               <a class="lesson-action" href="#pulse-panel">Go to the pulse sequencer</a>
             </div>
@@ -96,7 +96,7 @@
                 <li>Press <kbd>E</kbd> whenever the next step calls for the opposite polarity.</li>
                 <li>Complete every step without a miss to release the pin-locks.</li>
               </ol>
-              <p>Tap <kbd>A</kbd>/<kbd>D</kbd> or click the matching plunger to submit each step; the repeating sequencer does not enter the code for you. A wrong side or direction restarts the code.</p>
+              <p>Start the sequencer with <kbd>P</kbd>, then tap <kbd>A</kbd>/<kbd>D</kbd> or click the matching plunger inside the displayed timing window. The sequencer sets the beat but does not enter the code for you. A missed beat does not advance the code; a wrong side or direction resets progress.</p>
               <a class="lesson-action" href="#lock-console">View the pin-lock code</a>
             </div>
           </details>
@@ -222,7 +222,7 @@
               <span class="level-option-number">01</span>
               <span class="level-option-copy">
                 <strong>Alignment Trial</strong>
-                <span>Training deck · 3 pulses</span>
+                <span>3 pulses · 1.25s beat · ±0.32s · 12s flood</span>
               </span>
               <span class="level-option-state">AVAILABLE</span>
             </button>
@@ -230,7 +230,7 @@
               <span class="level-option-number">02</span>
               <span class="level-option-copy">
                 <strong>Cross-current</strong>
-                <span>Split lanes · 2 targets · 4 pulses</span>
+                <span>Split lanes · 4 pulses · 0.75s beat · ±0.18s · 10s flood</span>
               </span>
               <span class="level-option-state">LOCKED</span>
             </button>
@@ -238,7 +238,7 @@
               <span class="level-option-number">03</span>
               <span class="level-option-copy">
                 <strong>Deep Core</strong>
-                <span>Twin solenoids · 5 rapid pulses · shifting cannon · 8s flood</span>
+                <span>Twin solenoids · shifting cannon · 5 rapid pulses · 0.50s beat · ±0.08s · 8s flood</span>
               </span>
               <span class="level-option-state">LOCKED</span>
             </button>
