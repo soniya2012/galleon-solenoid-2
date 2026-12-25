@@ -216,6 +216,8 @@ export class Game {
       if (this.#sequenceProgress > 0 && !this.#locksUnlocked) {
         this.#sequenceProgress = 0;
         this.#syncSequenceUI("Ballast collision · sequence reset");
+      } else if (!this.#locksUnlocked) {
+        this.#syncSequenceUI("Ballast collision · wait for a clear lane");
       }
     }
     this.#blockedPlungers[side] = blocked;
@@ -625,22 +627,29 @@ export class Game {
   }
 
   #drawReadout(context) {
+    const collisionSide = this.#blockedPlungers.left
+      ? "LEFT"
+      : this.#blockedPlungers.right
+        ? "RIGHT"
+        : null;
     const leftActive = this.#isSystemReady() && this.#plungerStroke.left > 0.05;
     const rightActive = this.#isSystemReady() && this.#plungerStroke.right > 0.05;
     const fieldActive = leftActive || rightActive;
-    const fieldLabel = this.#locksUnlocked
-      ? "PIN LOCKS: RELEASED"
-      : fieldActive
-        ? leftActive && rightActive
-          ? "FIELD: BOTH ACTIVE"
-          : leftActive
-            ? "FIELD: LEFT ACTIVE"
-            : "FIELD: RIGHT ACTIVE"
-        : this.#isSystemReady()
-          ? "FIELD: ARMED"
-          : this.#coilPowered
-            ? "FIELD: UNCONTAINED"
-            : "FIELD: STANDBY";
+    const fieldLabel = collisionSide
+      ? `BALLAST: ${collisionSide} BLOCK`
+      : this.#locksUnlocked
+        ? "PIN LOCKS: RELEASED"
+        : fieldActive
+          ? leftActive && rightActive
+            ? "FIELD: BOTH ACTIVE"
+            : leftActive
+              ? "FIELD: LEFT ACTIVE"
+              : "FIELD: RIGHT ACTIVE"
+          : this.#isSystemReady()
+            ? "FIELD: ARMED"
+            : this.#coilPowered
+              ? "FIELD: UNCONTAINED"
+              : "FIELD: STANDBY";
     context.fillStyle = "#111b20";
     context.fillRect(320, 86, 320, 67);
     context.strokeStyle = "#596963";
@@ -652,15 +661,15 @@ export class Game {
     context.font = "12px Consolas, monospace";
     context.textAlign = "left";
     context.fillText("MAGNETIC CONTAINMENT ARRAY", 343, 112);
-    context.fillStyle = this.#locksUnlocked
-      ? "#8af4e6"
-      : fieldActive
-      ? "#8af4e6"
-      : this.#isSystemReady()
-        ? "#9bc7a9"
-        : this.#coilPowered
-          ? "#f0b45f"
-          : "#77928c";
+    context.fillStyle = collisionSide
+      ? "#f0b45f"
+      : this.#locksUnlocked || fieldActive
+        ? "#8af4e6"
+        : this.#isSystemReady()
+          ? "#9bc7a9"
+          : this.#coilPowered
+            ? "#f0b45f"
+            : "#77928c";
     context.font = "bold 20px Consolas, monospace";
     context.fillText(fieldLabel, 343, 135);
     context.textAlign = "right";
