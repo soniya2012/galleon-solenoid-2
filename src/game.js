@@ -583,6 +583,8 @@ export class Game {
     this.#playing = false;
     this.#pulseEnabled = false;
     this.#pulseEnvelope = 0;
+    this.#emitParticles(480, 249, "magnetic", 24);
+    this.#playSound("magnetic");
     this.#clearInput();
     this.#completedLevels.add(this.#level.id);
     this.#highestUnlockedLevel = Math.max(
@@ -691,8 +693,16 @@ export class Game {
 
     const leftTarget = leftRequested && !leftBlocked ? Math.max(leftHeld ? 1 : 0, this.#pulseEnvelope) : 0;
     const rightTarget = rightRequested && !rightBlocked ? Math.max(rightHeld ? 1 : 0, this.#pulseEnvelope) : 0;
+    const leftWasAtRest = this.#plungerStroke.left <= 0.05;
+    const rightWasAtRest = this.#plungerStroke.right <= 0.05;
     this.#plungerStroke.left += (leftTarget - this.#plungerStroke.left) * response;
     this.#plungerStroke.right += (rightTarget - this.#plungerStroke.right) * response;
+    if (
+      (leftWasAtRest && this.#plungerStroke.left > 0.05)
+      || (rightWasAtRest && this.#plungerStroke.right > 0.05)
+    ) {
+      this.#playSound("mechanical");
+    }
     this.#checkPlungerAlignment("left");
     this.#checkPlungerAlignment("right");
   }
@@ -819,27 +829,47 @@ export class Game {
     }
 
     const sounds = {
-      magnetic: { start: 110, end: 390, duration: 0.14, volume: 0.025, type: "sawtooth" },
-      mechanical: { start: 520, end: 190, duration: 0.07, volume: 0.018, type: "square" },
-      impact: { start: 135, end: 52, duration: 0.12, volume: 0.035, type: "triangle" },
-      water: { start: 250, end: 105, duration: 0.2, volume: 0.018, type: "sine" },
+      magnetic: {
+        duration: 0.16,
+        voices: [
+          { start: 110, end: 390, volume: 0.02, type: "sawtooth" },
+          { start: 55, end: 82, volume: 0.025, type: "sine" },
+        ],
+      },
+      mechanical: {
+        duration: 0.08,
+        voices: [
+          { start: 520, end: 190, volume: 0.014, type: "square" },
+          { start: 130, end: 95, volume: 0.012, type: "triangle" },
+        ],
+      },
+      impact: {
+        duration: 0.12,
+        voices: [{ start: 135, end: 52, volume: 0.035, type: "triangle" }],
+      },
+      water: {
+        duration: 0.2,
+        voices: [{ start: 250, end: 105, volume: 0.018, type: "sine" }],
+      },
     };
     const sound = sounds[effect];
     if (!sound) throw new Error(`Unknown Galleon Solenoid sound: ${effect}`);
 
     const startTime = context.currentTime;
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = sound.type;
-    oscillator.frequency.setValueAtTime(sound.start, startTime);
-    oscillator.frequency.exponentialRampToValueAtTime(sound.end, startTime + sound.duration);
-    gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.exponentialRampToValueAtTime(sound.volume, startTime + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, startTime + sound.duration);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.start(startTime);
-    oscillator.stop(startTime + sound.duration);
+    for (const voice of sound.voices) {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = voice.type;
+      oscillator.frequency.setValueAtTime(voice.start, startTime);
+      oscillator.frequency.exponentialRampToValueAtTime(voice.end, startTime + sound.duration);
+      gain.gain.setValueAtTime(0.0001, startTime);
+      gain.gain.exponentialRampToValueAtTime(voice.volume, startTime + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startTime + sound.duration);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(startTime);
+      oscillator.stop(startTime + sound.duration);
+    }
   }
 
   #arePlungersAligned() {
@@ -928,6 +958,8 @@ export class Game {
       return;
     }
 
+    this.#emitParticles(side === "left" ? 349 : 611, 242, "magnetic", 6);
+    this.#playSound("mechanical");
     this.#sequenceProgress += 1;
     this.#score += 100;
     if (this.#sequenceProgress === this.#sequenceLength()) {
@@ -958,6 +990,8 @@ export class Game {
       return;
     }
 
+    this.#emitParticles(side === "left" ? 349 : 611, 242, "magnetic", 6);
+    this.#playSound("mechanical");
     this.#laneProgress[side] += 1;
     this.#sequenceProgress = this.#laneProgress.left + this.#laneProgress.right;
     this.#score += 100;
@@ -2042,6 +2076,18 @@ export class Game {
       context.fillStyle = light;
       context.fillRect(x, surfaceY, width, WORLD_HEIGHT - surfaceY);
     }
+    context.strokeStyle = "rgba(190, 255, 244, 0.12)";
+    context.lineWidth = 1;
+    for (let band = 0; band < 5; band += 1) {
+      const bandY = surfaceY + 32 + band * 43;
+      context.beginPath();
+      for (let x = 0; x <= WORLD_WIDTH; x += 20) {
+        const y = bandY + Math.sin(x * 0.025 + this.#elapsed * 1.7 + band) * 5;
+        if (x === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      }
+      context.stroke();
+    }
     context.restore();
 
     context.beginPath();
@@ -2065,7 +2111,7 @@ export class Game {
       const rise = (this.#elapsed * (13 + bubble % 4) + bubble * 37) % waterDepth;
       const y = WORLD_HEIGHT - rise;
       if (y < surfaceY) continue;
-      const x = (bubble * 173 + Math.sin(this.#elapsed + bubble) * 8) % WORLD_WIDTH;
+      const x = (bubble * 173 + Math.sin(this.#elapsed * 1.4 + bubble) * 11 + WORLD_WIDTH) % WORLD_WIDTH;
       context.beginPath();
       context.arc(x, y, 1 + bubble % 4, 0, Math.PI * 2);
       context.strokeStyle = "rgba(193, 251, 242, 0.52)";
